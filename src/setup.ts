@@ -12,7 +12,7 @@ import { packageEnvPath, userEnvPath } from "./load-env.js"
 import { getCacheFilePath, getConfigDir } from "./msal-client.js"
 
 // Everything below resolves against this module's own location, never process.cwd() —
-// `mstodo-setup` is a global bin, so the working directory is wherever the user happens
+// `mstasks-setup` is a global bin, so the working directory is wherever the user happens
 // to be standing.
 const installDir = dirname(fileURLToPath(import.meta.url))
 const authScript = join(installDir, "auth-server.js")
@@ -61,7 +61,7 @@ async function askAccessMode(): Promise<AccessMode> {
     }
   }
 
-  console.log(`Falling back to '${DEFAULT_ACCESS_MODE}'. You can change MSTODO_ACCESS_MODE in the config later.`)
+  console.log(`Falling back to '${DEFAULT_ACCESS_MODE}'. You can change MSTASKS_ACCESS_MODE in the config later.`)
   return DEFAULT_ACCESS_MODE
 }
 
@@ -143,7 +143,7 @@ async function updateClaudeConfig(accessMode: AccessMode) {
     command: process.execPath,
     args: [join(installDir, "cli.js")],
     // No tokens here — the server reads its own encrypted, per-machine store.
-    env: { MSTODO_ACCESS_MODE: accessMode },
+    env: { MSTASKS_ACCESS_MODE: accessMode },
   }
 
   const claudeConfigPath =

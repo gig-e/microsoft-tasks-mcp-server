@@ -17,7 +17,7 @@ describe("parseTaskSource", () => {
   })
 
   it("rejects anything else, naming the setting and the choices", () => {
-    expect(() => parseTaskSource("plannr")).toThrow(/Invalid MSTODO_TASK_SOURCE/)
+    expect(() => parseTaskSource("plannr")).toThrow(/Invalid MSTASKS_TASK_SOURCE/)
     expect(() => parseTaskSource("plannr")).toThrow('Expected one of: "both", "planner", "todo".')
   })
 })

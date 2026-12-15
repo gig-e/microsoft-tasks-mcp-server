@@ -1,13 +1,14 @@
 // src/token-store.ts
 //
 // Where the encrypted MSAL cache lives. Local mode (default) writes it to a file on this
-// machine, unchanged from before. Server mode (MSTODO_TOKEN_STORE=key-vault) reads/writes
+// machine, unchanged from before. Server mode (MSTASKS_TOKEN_STORE=key-vault) reads/writes
 // it as a Key Vault secret instead, since Container Apps' local disk isn't durable across
 // replica restarts/redeploys.
 import { DefaultAzureCredential } from "@azure/identity"
 import { SecretClient } from "@azure/keyvault-secrets"
 
 import { decrypt, encrypt, readEncryptedFile, resolveKeyMaterial, writeEncryptedFile } from "./crypto-store.js"
+import { readSetting } from "./settings.js"
 
 export interface TokenStore {
   read(): Promise<string | null>
@@ -64,11 +65,11 @@ export class KeyVaultTokenStore implements TokenStore {
 
 /** localFilePath is passed in rather than resolved here to avoid a circular import with msal-client.ts. */
 export function resolveTokenStore(localFilePath: string): TokenStore {
-  if (process.env.MSTODO_TOKEN_STORE === "key-vault") {
-    const vaultUrl = process.env.MSTODO_KEYVAULT_URL
-    const secretName = process.env.MSTODO_TOKEN_SECRET_NAME
+  if (readSetting("TOKEN_STORE") === "key-vault") {
+    const vaultUrl = readSetting("KEYVAULT_URL")
+    const secretName = readSetting("TOKEN_SECRET_NAME")
     if (!vaultUrl || !secretName) {
-      throw new Error("MSTODO_TOKEN_STORE=key-vault requires MSTODO_KEYVAULT_URL and MSTODO_TOKEN_SECRET_NAME.")
+      throw new Error("MSTASKS_TOKEN_STORE=key-vault requires MSTASKS_KEYVAULT_URL and MSTASKS_TOKEN_SECRET_NAME.")
     }
     return new KeyVaultTokenStore(vaultUrl, secretName)
   }

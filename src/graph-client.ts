@@ -5,7 +5,7 @@
 // fake fetch.
 
 export const MS_GRAPH_BASE = "https://graph.microsoft.com/v1.0"
-const USER_AGENT = "microsoft-todo-mcp-server/1.0"
+const USER_AGENT = "microsoft-tasks-mcp-server/1.0"
 
 /** A paged collection that hasn't ended after this many pages fails instead of truncating. */
 export const MAX_PAGES = 100

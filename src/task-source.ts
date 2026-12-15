@@ -1,5 +1,5 @@
 // Which task system(s) this install serves: To Do, Planner, or both. Lets an owner who
-// has moved to Planner switch the To Do tools off. Parsed like MSTODO_ACCESS_MODE: an
+// has moved to Planner switch the To Do tools off. Parsed like MSTASKS_ACCESS_MODE: an
 // unrecognised value is fatal at startup rather than silently falling back.
 
 export type TaskSource = "both" | "planner" | "todo"
@@ -18,7 +18,7 @@ export function parseTaskSource(raw: string | undefined | null): TaskSource {
   const match = TASK_SOURCES.find((source) => source === value)
   if (!match) {
     const choices = TASK_SOURCES.map((source) => `"${source}"`).join(", ")
-    throw new Error(`Invalid MSTODO_TASK_SOURCE: "${raw}". Expected one of: ${choices}.`)
+    throw new Error(`Invalid MSTASKS_TASK_SOURCE: "${raw}". Expected one of: ${choices}.`)
   }
   return match
 }

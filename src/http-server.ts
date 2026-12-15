@@ -12,14 +12,15 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 
 import { describeAccessMode } from "./access-mode.js"
+import { readSetting } from "./settings.js"
 import { describeTaskSource } from "./task-source.js"
 import { accessMode, server, taskSource, withheldTools } from "./todo-index.js"
 
 const PORT = Number(process.env.PORT) || 8080
-const BEARER_TOKEN = process.env.MSTODO_BEARER_TOKEN
+const BEARER_TOKEN = readSetting("BEARER_TOKEN")
 
 if (!BEARER_TOKEN) {
-  console.error("MSTODO_BEARER_TOKEN is required to run the HTTP server.")
+  console.error("MSTASKS_BEARER_TOKEN is required to run the HTTP server.")
   process.exit(1)
 }
 

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from "fs"
 import { homedir } from "os"
 import { join } from "path"
 
+import { readSetting } from "./settings.js"
 import { resolveTokenStore, type TokenStore } from "./token-store.js"
 
 export const scopes = [
@@ -55,7 +56,7 @@ export function getConfigDir(): string {
  * and a folder that can't be made (a read-only home, say) used to stop it from starting.
  */
 export function getCacheFilePath(): string {
-  return process.env.MSTODO_TOKEN_FILE || join(getConfigDirPath(), "token-cache.bin")
+  return readSetting("TOKEN_FILE") || join(getConfigDirPath(), "token-cache.bin")
 }
 
 function createCachePlugin(store: TokenStore): ICachePlugin {

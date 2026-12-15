@@ -21,7 +21,7 @@ Claude Code ─────────────── HTTP + Bearer ──�
 | Piece                     | Role                                                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------------- |
 | `src/http-server.ts`      | HTTP entry point. Serves MCP at `/mcp` behind a static bearer token; unauthenticated `GET /health`. |
-| `src/token-store.ts`      | `MSTODO_TOKEN_STORE=key-vault` keeps the encrypted token cache in a Key Vault secret, not on disk.  |
+| `src/token-store.ts`      | `MSTASKS_TOKEN_STORE=key-vault` keeps the encrypted token cache in a Key Vault secret, not on disk. |
 | `src/seed-cloud-token.ts` | One-time local step: re-encrypts your existing signed-in cache with the server's key for upload.    |
 | `src/local-proxy.ts`      | stdio ↔ HTTP relay for Claude Desktop, which can't send a static bearer token to a remote server.   |
 | `Dockerfile`              | Two-stage `node:22-slim` image running `dist/http-server.js`.                                       |
@@ -34,27 +34,31 @@ writes the updated cache back to the same secret.
 
 **Server (Container App):**
 
-| Variable                   | Required | Purpose                                                                                                 |
-| -------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
-| `CLIENT_ID`                | yes      | App registration client ID, same as local.                                                              |
-| `TENANT_ID`                | yes\*    | Same as local (\*defaults to `organizations`).                                                          |
-| `MSTODO_BEARER_TOKEN`      | yes      | Shared secret clients must send as `Authorization: Bearer <token>`. Server exits without it.            |
-| `MSTODO_ENCRYPTION_KEY`    | yes      | Key material for the token cache. Replaces the machine-ID key, since a container has no stable machine. |
-| `MSTODO_TOKEN_STORE`       | yes      | Set to `key-vault`. Anything else falls back to a local file, which is lost on restart.                 |
-| `MSTODO_KEYVAULT_URL`      | yes      | e.g. `https://<vault>.vault.azure.net/`                                                                 |
-| `MSTODO_TOKEN_SECRET_NAME` | yes      | Name of the Key Vault secret holding the cache.                                                         |
-| `MSTODO_ACCESS_MODE`       | no       | `read` / `write` / `full`, same as local. Defaults to `full`.                                           |
-| `MSTODO_TIMEZONE`          | no       | **Set this.** The container runs in UTC, so without it `get-agenda` decides "today" in UTC.             |
-| `PORT`                     | no       | Injected by Container Apps; defaults to `8080`.                                                         |
+| Variable                    | Required | Purpose                                                                                                 |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
+| `CLIENT_ID`                 | yes      | App registration client ID, same as local.                                                              |
+| `TENANT_ID`                 | yes\*    | Same as local (\*defaults to `organizations`).                                                          |
+| `MSTASKS_BEARER_TOKEN`      | yes      | Shared secret clients must send as `Authorization: Bearer <token>`. Server exits without it.            |
+| `MSTASKS_ENCRYPTION_KEY`    | yes      | Key material for the token cache. Replaces the machine-ID key, since a container has no stable machine. |
+| `MSTASKS_TOKEN_STORE`       | yes      | Set to `key-vault`. Anything else falls back to a local file, which is lost on restart.                 |
+| `MSTASKS_KEYVAULT_URL`      | yes      | e.g. `https://<vault>.vault.azure.net/`                                                                 |
+| `MSTASKS_TOKEN_SECRET_NAME` | yes      | Name of the Key Vault secret holding the cache.                                                         |
+| `MSTASKS_ACCESS_MODE`       | no       | `read` / `write` / `full`, same as local. Defaults to `full`.                                           |
+| `MSTASKS_TIMEZONE`          | no       | **Set this.** The container runs in UTC, so without it `get-agenda` decides "today" in UTC.             |
+| `PORT`                      | no       | Injected by Container Apps; defaults to `8080`.                                                         |
 
-Store `MSTODO_BEARER_TOKEN` and `MSTODO_ENCRYPTION_KEY` as Container App secrets and reference
+The older `MSTODO_*` names (for example `MSTODO_BEARER_TOKEN`) are still read when the matching
+`MSTASKS_*` variable is unset, so an existing deployment keeps working without changes. If both
+are set, the `MSTASKS_*` value wins.
+
+Store `MSTASKS_BEARER_TOKEN` and `MSTASKS_ENCRYPTION_KEY` as Container App secrets and reference
 them with `secretref:`, not as plain env values.
 
 **Client (`local-proxy.js`):**
 
-| Variable            | Purpose                                               |
-| ------------------- | ----------------------------------------------------- |
-| `MSTODO_AUTH_TOKEN` | The same value as the server's `MSTODO_BEARER_TOKEN`. |
+| Variable             | Purpose                                                |
+| -------------------- | ------------------------------------------------------ |
+| `MSTASKS_AUTH_TOKEN` | The same value as the server's `MSTASKS_BEARER_TOKEN`. |
 
 ## Deployment
 
@@ -63,8 +67,8 @@ Commands below use placeholders: `<rg>`, `<vault>`, `<app>`, `<env>`, `<secret-n
 ### 1. Generate the two secrets
 
 ```bash
-openssl rand -base64 32   # -> MSTODO_BEARER_TOKEN
-openssl rand -base64 32   # -> MSTODO_ENCRYPTION_KEY
+openssl rand -base64 32   # -> MSTASKS_BEARER_TOKEN
+openssl rand -base64 32   # -> MSTASKS_ENCRYPTION_KEY
 ```
 
 Keep both somewhere safe (a password manager). Losing the encryption key means re-seeding;
@@ -76,16 +80,16 @@ Sign in on any machine with a local checkout (`pnpm run auth`), then re-encrypt 
 with the server's key:
 
 ```bash
-MSTODO_ENCRYPTION_KEY='<encryption-key>' pnpm run seed-cloud-token
+MSTASKS_ENCRYPTION_KEY='<encryption-key>' pnpm run seed-cloud-token
 ```
 
 This writes `.cloud-token-cache.bin` (base64 ciphertext) in the current directory.
 
-> **Pass the key inline for this one command only. Don't put `MSTODO_ENCRYPTION_KEY` in your
+> **Pass the key inline for this one command only. Don't put `MSTASKS_ENCRYPTION_KEY` in your
 > local `.env`.** If it's set in your local environment, the local server encrypts its own
 > cache with it instead of the machine-ID key, so the cache is no longer bound to this machine.
 > Seeding works either way: the script tries the machine-ID key first, then
-> `MSTODO_ENCRYPTION_KEY`.
+> `MSTASKS_ENCRYPTION_KEY`.
 
 ### 3. Create the Key Vault and upload the cache
 
@@ -130,13 +134,13 @@ az containerapp secret set --name <app> --resource-group <rg> \
 az containerapp update --name <app> --resource-group <rg> --set-env-vars \
   CLIENT_ID=<client-id> \
   TENANT_ID=<tenant-id> \
-  MSTODO_BEARER_TOKEN=secretref:bearer-token \
-  MSTODO_ENCRYPTION_KEY=secretref:encryption-key \
-  MSTODO_TOKEN_STORE=key-vault \
-  MSTODO_KEYVAULT_URL=https://<vault>.vault.azure.net/ \
-  MSTODO_TOKEN_SECRET_NAME=<secret-name> \
-  MSTODO_TIMEZONE=America/New_York \
-  MSTODO_ACCESS_MODE=full
+  MSTASKS_BEARER_TOKEN=secretref:bearer-token \
+  MSTASKS_ENCRYPTION_KEY=secretref:encryption-key \
+  MSTASKS_TOKEN_STORE=key-vault \
+  MSTASKS_KEYVAULT_URL=https://<vault>.vault.azure.net/ \
+  MSTASKS_TOKEN_SECRET_NAME=<secret-name> \
+  MSTASKS_TIMEZONE=America/New_York \
+  MSTASKS_ACCESS_MODE=full
 ```
 
 ### 7. Point the health probes at `/health`
@@ -199,8 +203,8 @@ and no `.env`.
   "mcpServers": {
     "microsoftTodoCloud": {
       "command": "node",
-      "args": ["C:\\path\\to\\microsoft-todo-mcp-server\\dist\\local-proxy.js", "https://<app-fqdn>/mcp"],
-      "env": { "MSTODO_AUTH_TOKEN": "<bearer-token>" }
+      "args": ["C:\\path\\to\\microsoft-tasks-mcp-server\\dist\\local-proxy.js", "https://<app-fqdn>/mcp"],
+      "env": { "MSTASKS_AUTH_TOKEN": "<bearer-token>" }
     }
   }
 }
@@ -220,7 +224,7 @@ The bearer token sits in plain text in this config file. Treat the file accordin
   evicting each other. This is deliberate for a single-user tool.
 - **Cold starts take ~26s** if the app scales to zero (measured from replica scheduling to
   container start). Set `--min-replicas 1` if that matters more than cost.
-- **The bearer token is the only gate.** Anyone holding it gets whatever `MSTODO_ACCESS_MODE`
+- **The bearer token is the only gate.** Anyone holding it gets whatever `MSTASKS_ACCESS_MODE`
   allows on your account. Rotate it by updating the `bearer-token` secret, restarting the
   revision, and updating every client.
 - **`local-proxy.js` is request/response only.** It relays each stdio message as a POST and
@@ -232,13 +236,13 @@ The bearer token sits in plain text in this config file. Treat the file accordin
 
 ## Troubleshooting
 
-- **Startup exits with `MSTODO_BEARER_TOKEN is required`**: the secret reference didn't
+- **Startup exits with `MSTASKS_BEARER_TOKEN is required`**: the secret reference didn't
   resolve; check `az containerapp secret list`.
-- **`MSTODO_TOKEN_STORE=key-vault requires ...`**: `MSTODO_KEYVAULT_URL` or
-  `MSTODO_TOKEN_SECRET_NAME` is missing.
+- **`MSTASKS_TOKEN_STORE=key-vault requires ...`**: `MSTASKS_KEYVAULT_URL` or
+  `MSTASKS_TOKEN_SECRET_NAME` is missing.
 - **403 from Key Vault**: the managed identity lacks a role on the vault, or has a read-only
   one (refresh write-back needs _Secrets Officer_).
-- **Decryption errors at startup or on the first tool call**: the server's `MSTODO_ENCRYPTION_KEY` doesn't match the
+- **Decryption errors at startup or on the first tool call**: the server's `MSTASKS_ENCRYPTION_KEY` doesn't match the
   key used when seeding. Re-run step 2 with the server's key.
 - **Claude Desktop connector fails**: check
   `%LOCALAPPDATA%\Claude\Logs\mcp-server-<name>.log`; `local-proxy.js` logs non-2xx responses
@@ -266,12 +270,12 @@ deployed so it can be rebuilt as it was. Secret values are not recorded here.
 | Registry auth                | system-assigned managed identity with `AcrPull` on the registry |
 | Key Vault                    | `kv-todomcp-prod`, RBAC authorization, soft delete 90 days      |
 | Key Vault role               | app identity has _Key Vault Secrets Officer_ on the vault       |
-| Token cache secret           | `TokenCache` (`MSTODO_TOKEN_SECRET_NAME`)                       |
+| Token cache secret           | `TokenCache` (`MSTASKS_TOKEN_SECRET_NAME`)                      |
 | Other vault secrets (backup) | `BearerToken`, `EncryptionKey`                                  |
 | App secrets                  | `bearer-token`, `encryption-key` (referenced via `secretref:`)  |
 | Log Analytics workspace      | auto-created by `az containerapp env create`                    |
 | `CLIENT_ID` / `TENANT_ID`    | same values as the local checkout's `.env`                      |
-| `MSTODO_ACCESS_MODE`         | `full`                                                          |
+| `MSTASKS_ACCESS_MODE`        | `full`                                                          |
 
 The Entra app registration was **not** part of the resource group and still exists; the local
 server uses the same `CLIENT_ID`, so copy both IDs from `.env` into step 6.
@@ -323,4 +327,4 @@ Key Vault notes for a rebuild:
   `TokenCache`, `BearerToken` and `EncryptionKey` went with it.
 - The name is free again. Create the vault fresh in `rg-todomcp-prod` (step 3), generate a new
   bearer token and encryption key (step 1), and re-seed the token cache with the new key (step 2).
-- Every client then needs the new bearer token as `MSTODO_AUTH_TOKEN`.
+- Every client then needs the new bearer token as `MSTASKS_AUTH_TOKEN`.

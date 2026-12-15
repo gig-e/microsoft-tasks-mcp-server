@@ -27,7 +27,7 @@ describe("parseAccessMode", () => {
 
   it("throws on an unrecognised value rather than falling back", () => {
     // A typo quietly granting full control is the failure this feature exists to prevent.
-    expect(() => parseAccessMode("raed")).toThrow(/Invalid MSTODO_ACCESS_MODE: "raed"/)
+    expect(() => parseAccessMode("raed")).toThrow(/Invalid MSTASKS_ACCESS_MODE: "raed"/)
     expect(() => parseAccessMode("none")).toThrow(/Expected one of/)
   })
 })

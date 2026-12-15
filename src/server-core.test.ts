@@ -56,6 +56,8 @@ async function loadIndex(env: Record<string, string>) {
   vi.resetModules()
   process.env = { ...savedEnv, MSTODO_ACCESS_MODE: "full" }
   delete process.env.MSTODO_TASK_SOURCE
+  delete process.env.MSTASKS_ACCESS_MODE
+  delete process.env.MSTASKS_TASK_SOURCE
   Object.assign(process.env, env)
   const index = await import("./todo-index.js")
   const registered = Object.keys(
@@ -87,8 +89,20 @@ describe("task source registration", () => {
     expect([...registered].sort()).toEqual([...SOURCE_NEUTRAL, ...PLANNER_TOOLS].sort())
   })
 
+  it("reads the new MSTASKS_TASK_SOURCE name, and it wins over the old MSTODO_ one", async () => {
+    const viaNew = await loadIndex({ MSTASKS_TASK_SOURCE: "planner" })
+    expect(viaNew.taskSource).toBe("planner")
+    const bothSet = await loadIndex({ MSTASKS_TASK_SOURCE: "planner", MSTODO_TASK_SOURCE: "todo" })
+    expect(bothSet.taskSource).toBe("planner")
+  })
+
+  it("still honours the old MSTODO_TASK_SOURCE name", async () => {
+    const { taskSource } = await loadIndex({ MSTODO_TASK_SOURCE: "todo" })
+    expect(taskSource).toBe("todo")
+  })
+
   it("keeps every tool when the source is todo", async () => {
-    const { registered } = await loadIndex({ MSTODO_TASK_SOURCE: "todo" })
+    const { registered } = await loadIndex({ MSTASKS_TASK_SOURCE: "todo" })
     expect(registered).toEqual(ALL_TODO_INDEX_TOOLS)
   })
 
@@ -96,8 +110,20 @@ describe("task source registration", () => {
     const exit = vi.spyOn(process, "exit").mockImplementation((() => {
       throw new Error("exit")
     }) as never)
-    await expect(loadIndex({ MSTODO_TASK_SOURCE: "plannr" })).rejects.toThrow("exit")
+    await expect(loadIndex({ MSTASKS_TASK_SOURCE: "plannr" })).rejects.toThrow("exit")
     expect(exit).toHaveBeenCalledWith(1)
+  })
+})
+
+describe("access mode setting names", () => {
+  it("reads the new MSTASKS_ACCESS_MODE name, and it wins over the old MSTODO_ one", async () => {
+    const { accessMode } = await loadIndex({ MSTASKS_ACCESS_MODE: "read", MSTODO_ACCESS_MODE: "full" })
+    expect(accessMode).toBe("read")
+  })
+
+  it("still honours the old MSTODO_ACCESS_MODE name", async () => {
+    const { accessMode } = await loadIndex({ MSTODO_ACCESS_MODE: "read" })
+    expect(accessMode).toBe("read")
   })
 })
 
@@ -107,12 +133,12 @@ describe("withheldHint", () => {
     process.env = { ...savedEnv, MSTODO_ACCESS_MODE: "full" }
     delete process.env.MSTODO_TASK_SOURCE
     const { withheldHint } = await import("./server-core.js")
-    expect(withheldHint(["delete-task (destructive)"])).toMatch(/MSTODO_ACCESS_MODE=full/)
-    expect(withheldHint(["delete-task (destructive)"])).not.toMatch(/MSTODO_TASK_SOURCE/)
-    expect(withheldHint(["get-tasks (source: todo)"])).toMatch(/MSTODO_TASK_SOURCE=both/)
-    expect(withheldHint(["get-tasks (source: todo)"])).not.toMatch(/MSTODO_ACCESS_MODE/)
+    expect(withheldHint(["delete-task (destructive)"])).toMatch(/MSTASKS_ACCESS_MODE=full/)
+    expect(withheldHint(["delete-task (destructive)"])).not.toMatch(/MSTASKS_TASK_SOURCE/)
+    expect(withheldHint(["get-tasks (source: todo)"])).toMatch(/MSTASKS_TASK_SOURCE=both/)
+    expect(withheldHint(["get-tasks (source: todo)"])).not.toMatch(/MSTASKS_ACCESS_MODE/)
     const both = withheldHint(["delete-task (destructive)", "get-tasks (source: todo)"])
-    expect(both).toMatch(/MSTODO_ACCESS_MODE=full/)
-    expect(both).toMatch(/MSTODO_TASK_SOURCE=both/)
+    expect(both).toMatch(/MSTASKS_ACCESS_MODE=full/)
+    expect(both).toMatch(/MSTASKS_TASK_SOURCE=both/)
   })
 })

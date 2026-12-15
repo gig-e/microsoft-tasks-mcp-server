@@ -4,6 +4,7 @@ import type { ZodRawShape } from "zod"
 import { type AccessMode, isToolAllowed, parseAccessMode, type ToolAccess } from "./access-mode.js"
 import { type Collection, createGraphClient, describeGraphError } from "./graph-client.js"
 import { packageVersion } from "./load-env.js"
+import { readSetting } from "./settings.js"
 import { isSourceEnabled, parseTaskSource, type TaskSource, type ToolSource } from "./task-source.js"
 import { tokenManager } from "./token-manager.js"
 
@@ -14,21 +15,21 @@ export const server = new McpServer({
   version: packageVersion(),
 })
 
-// A bad MSTODO_ACCESS_MODE is fatal by design — see access-mode.ts. Exit with just the
+// A bad MSTASKS_ACCESS_MODE is fatal by design — see access-mode.ts. Exit with just the
 // message rather than a stack trace, since MCP clients surface stderr to the user raw.
 export const accessMode: AccessMode = ((): AccessMode => {
   try {
-    return parseAccessMode(process.env.MSTODO_ACCESS_MODE)
+    return parseAccessMode(readSetting("ACCESS_MODE"))
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
   }
 })()
 
-// Same for MSTODO_TASK_SOURCE: a typo must not quietly leave the wrong tools on.
+// Same for MSTASKS_TASK_SOURCE: a typo must not quietly leave the wrong tools on.
 export const taskSource: TaskSource = ((): TaskSource => {
   try {
-    return parseTaskSource(process.env.MSTODO_TASK_SOURCE)
+    return parseTaskSource(readSetting("TASK_SOURCE"))
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
@@ -46,9 +47,9 @@ export function withheldHint(withheld: string[]): string {
   const byAccess = withheld.some((entry) => !entry.includes("(source:"))
   const hints: string[] = []
   if (byAccess)
-    hints.push("Set MSTODO_ACCESS_MODE=full in the MCP server config to enable those withheld by access mode.")
+    hints.push("Set MSTASKS_ACCESS_MODE=full in the MCP server config to enable those withheld by access mode.")
   if (bySource)
-    hints.push("Set MSTODO_TASK_SOURCE=both in the MCP server config to enable those withheld by task source.")
+    hints.push("Set MSTASKS_TASK_SOURCE=both in the MCP server config to enable those withheld by task source.")
   return hints.join("\n")
 }
 

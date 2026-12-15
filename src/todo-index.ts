@@ -36,6 +36,7 @@ import {
   withheldHint,
   withheldTools,
 } from "./server-core.js"
+import { readSetting } from "./settings.js"
 import { describeTaskSource } from "./task-source.js"
 import { tokenManager } from "./token-manager.js"
 
@@ -74,7 +75,7 @@ ${withheldHint(withheldTools)}`
         content: [
           {
             type: "text",
-            text: `Not authenticated. Run 'pnpm run auth' in the server's folder (or 'mstodo-auth' for a global install) to sign in with Microsoft, then restart the MCP client.${modeMessage}`,
+            text: `Not authenticated. Run 'pnpm run auth' in the server's folder (or 'mstasks-auth' for a global install) to sign in with Microsoft, then restart the MCP client.${modeMessage}`,
           },
         ],
       }
@@ -1687,7 +1688,7 @@ interface CrossSourceResult {
   plannerWarning: string
 }
 
-/** Fan out over To Do and/or Planner per MSTODO_TASK_SOURCE. A string is the tool's error. */
+/** Fan out over To Do and/or Planner per MSTASKS_TASK_SOURCE. A string is the tool's error. */
 async function collectAcrossSources(token: string, selectors?: string[]): Promise<CrossSourceResult | string> {
   const todo = taskSource === "planner" ? null : await collectTasksAcrossLists(token, selectors)
   const todoFailure = taskSource !== "planner" && !todo ? "Failed to retrieve task lists" : null
@@ -1860,12 +1861,12 @@ registerTool(
       .string()
       .optional()
       .describe(
-        "IANA time zone deciding which day counts as 'today', e.g. 'America/Chicago'. Defaults to MSTODO_TIMEZONE, then the server's local zone",
+        "IANA time zone deciding which day counts as 'today', e.g. 'America/Chicago'. Defaults to MSTASKS_TIMEZONE, then the server's local zone",
       ),
   },
   async ({ days, listIds, includeNoDueDate, includeCompleted, timeZone }) => {
     try {
-      const zone = timeZone ?? process.env.MSTODO_TIMEZONE
+      const zone = timeZone ?? readSetting("TIMEZONE")
       if (zone && !isValidTimeZone(zone)) {
         return {
           content: [
