@@ -6,6 +6,7 @@ import {
   formatCrossListTask,
   formatPlannerUnavailable,
   formatPlannerWarning,
+  judgeSources,
   nothingMatched,
   type PlannerCollected,
 } from "./cross-source.js"
@@ -73,6 +74,7 @@ describe("collectPlannerTasks", () => {
     const result = await collectPlannerTasks(stub(new GraphRequestError("HTTP 403", 403), {}), "token")
     expect(result.tasks).toEqual([])
     expect(result.planNames).toEqual([])
+    expect(result.listingFailed).toBe(true)
     expect(result.failed).toContain("HTTP 403")
   })
 
@@ -82,7 +84,8 @@ describe("collectPlannerTasks", () => {
       "token",
     )
     expect(result.tasks.map((t) => t.id)).toEqual(["t2"])
-    expect(result.failed).toBe('could not read plan "Sample plan A"')
+    expect(result.listingFailed).toBe(false)
+    expect(result.failed).toBe('could not read plan "Sample plan A": boom')
     expect(result.planNames).toEqual(["Sample plan A", "Sample plan B"])
   })
 })
@@ -98,11 +101,16 @@ describe("formatPlannerUnavailable", () => {
 })
 
 describe("formatPlannerWarning", () => {
-  const listingFailed: PlannerCollected = { tasks: [], failed: "HTTP 403", planNames: [] }
-  const partial: PlannerCollected = { tasks: [], failed: 'could not read plan "X"', planNames: ["X"] }
+  const listingFailed: PlannerCollected = { tasks: [], failed: "HTTP 403", planNames: [], listingFailed: true }
+  const partial: PlannerCollected = {
+    tasks: [],
+    failed: 'could not read plan "X"',
+    planNames: ["X"],
+    listingFailed: false,
+  }
 
   it("is empty when nothing failed", () => {
-    expect(formatPlannerWarning({ tasks: [], failed: null, planNames: [] }, "both")).toBe("")
+    expect(formatPlannerWarning({ tasks: [], failed: null, planNames: [], listingFailed: false }, "both")).toBe("")
   })
 
   it("uses the To Do only wording when the plan listing failed in both mode", () => {
@@ -117,6 +125,54 @@ describe("formatPlannerWarning", () => {
 
   it("does not mention To Do in planner mode", () => {
     expect(formatPlannerWarning(listingFailed, "planner")).not.toContain("To Do")
+  })
+})
+
+describe("judgeSources", () => {
+  const ok: PlannerCollected = { tasks: [], failed: null, planNames: ["P"], listingFailed: false }
+  const down: PlannerCollected = { tasks: [], failed: "HTTP 403", planNames: [], listingFailed: true }
+  const todoDown = "Failed to retrieve task lists"
+
+  it("keeps today's error when To Do fails in todo mode", () => {
+    expect(judgeSources({ mode: "todo", todoFailure: todoDown, planner: null })).toEqual({ error: todoDown })
+  })
+
+  it("is quiet when todo mode reads fine", () => {
+    expect(judgeSources({ mode: "todo", todoFailure: null, planner: null })).toEqual({ warning: "" })
+  })
+
+  it("errors in planner mode when plans cannot be listed", () => {
+    expect(judgeSources({ mode: "planner", todoFailure: null, planner: down })).toEqual({
+      error: "Failed to read Planner: HTTP 403",
+    })
+  })
+
+  it("returns Planner results with a To Do warning when only To Do fails in both mode", () => {
+    const verdict = judgeSources({ mode: "both", todoFailure: todoDown, planner: ok })
+    expect(verdict).toEqual({
+      warning: `\n\nTo Do could not be read (${todoDown}); results cover Planner only.`,
+    })
+  })
+
+  it("keeps a partial Planner failure in the warning alongside a To Do failure", () => {
+    const partial = { ...ok, failed: 'could not read plan "P": boom' }
+    const verdict = judgeSources({ mode: "both", todoFailure: todoDown, planner: partial })
+    expect(verdict).toMatchObject({ warning: expect.stringContaining("results cover Planner only") })
+    expect(verdict).toMatchObject({ warning: expect.stringContaining('could not read plan "P": boom') })
+  })
+
+  it("uses the To Do only wording when only Planner fails in both mode", () => {
+    expect(judgeSources({ mode: "both", todoFailure: null, planner: down })).toEqual({
+      warning: formatPlannerUnavailable("HTTP 403"),
+    })
+  })
+
+  it("errors naming both reasons when both sources fail in both mode", () => {
+    const verdict = judgeSources({ mode: "both", todoFailure: todoDown, planner: down })
+    expect(verdict).toHaveProperty("error")
+    const error = (verdict as { error: string }).error
+    expect(error).toContain(todoDown)
+    expect(error).toContain("HTTP 403")
   })
 })
 

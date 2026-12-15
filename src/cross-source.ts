@@ -18,6 +18,8 @@ export interface PlannerCollected {
   failed: string | null
   /** The plans that matched the selectors, including any whose tasks failed to load. */
   planNames: string[]
+  /** True when the plans themselves could not be listed, as opposed to one plan's tasks. */
+  listingFailed: boolean
 }
 
 /** Read every private plan's tasks. Never throws: a failure comes back in `failed`. */
@@ -30,7 +32,7 @@ export async function collectPlannerTasks(
   try {
     plans = await client.listPrivatePlans(token)
   } catch (error) {
-    return { tasks: [], failed: describeGraphError(error), planNames: [] }
+    return { tasks: [], failed: describeGraphError(error), planNames: [], listingFailed: true }
   }
 
   if (selectors && selectors.length > 0) {
@@ -42,15 +44,15 @@ export async function collectPlannerTasks(
     try {
       const tasks = await client.listPlanTasks(token, plan.id)
       return { plan, tasks: tasks.map((task) => planTaskToAgendaTask(task, plan.displayName)) }
-    } catch {
-      return { plan, tasks: null }
+    } catch (error) {
+      return { plan, tasks: null, reason: describeGraphError(error) }
     }
   })
 
   const tasks: AgendaTask[] = []
   const failures: string[] = []
   for (const result of results) {
-    if (result.tasks === null) failures.push(`could not read plan "${result.plan.displayName}"`)
+    if (result.tasks === null) failures.push(`could not read plan "${result.plan.displayName}": ${result.reason}`)
     else tasks.push(...result.tasks)
   }
 
@@ -58,6 +60,7 @@ export async function collectPlannerTasks(
     tasks,
     failed: failures.length > 0 ? failures.join("; ") : null,
     planNames: plans.map((plan) => plan.displayName),
+    listingFailed: false,
   }
 }
 
@@ -73,9 +76,39 @@ export function formatPlannerUnavailable(reason: string | null): string {
 export function formatPlannerWarning(collected: PlannerCollected, mode: TaskSource): string {
   if (collected.failed === null) return ""
 
-  const listingFailed = collected.planNames.length === 0
-  if (listingFailed && mode === "both") return formatPlannerUnavailable(collected.failed)
+  if (collected.listingFailed && mode === "both") return formatPlannerUnavailable(collected.failed)
   return `\n\n⚠️ Planner results may be incomplete: ${collected.failed}`
+}
+
+/**
+ * Decide what a read's source failures mean: an error to return instead of results, or a
+ * warning to append to them. `todoFailure` is why To Do could not be read (null when it was
+ * read, or not asked for); `planner` is null when Planner was not asked for.
+ */
+export function judgeSources(input: {
+  mode: TaskSource
+  todoFailure: string | null
+  planner: PlannerCollected | null
+}): { error: string } | { warning: string } {
+  const { mode, todoFailure, planner } = input
+
+  if (mode === "todo") return todoFailure === null ? { warning: "" } : { error: todoFailure }
+  if (planner === null) return { warning: "" }
+
+  if (mode === "planner") {
+    return planner.listingFailed
+      ? { error: `Failed to read Planner: ${planner.failed}` }
+      : { warning: formatPlannerWarning(planner, mode) }
+  }
+
+  if (todoFailure !== null && planner.listingFailed) {
+    return { error: `Could not read To Do (${todoFailure}) or Planner (${planner.failed}).` }
+  }
+  if (todoFailure !== null) {
+    const partial = planner.failed === null ? "" : formatPlannerWarning(planner, mode)
+    return { warning: `\n\nTo Do could not be read (${todoFailure}); results cover Planner only.${partial}` }
+  }
+  return { warning: formatPlannerWarning(planner, mode) }
 }
 
 /** "No lists matched" is only true when the selectors matched neither a list nor a plan. */

@@ -13,7 +13,7 @@ import {
   mapWithConcurrency,
   matchesQuery,
 } from "./agenda.js"
-import { collectPlannerTasks, formatCrossListTask, formatPlannerWarning, nothingMatched } from "./cross-source.js"
+import { collectPlannerTasks, formatCrossListTask, judgeSources, nothingMatched } from "./cross-source.js"
 import { type Collection, describeGraphError, MS_GRAPH_BASE } from "./graph-client.js"
 import { plannerClient } from "./planner-tools.js"
 import {
@@ -1689,12 +1689,11 @@ interface CrossSourceResult {
 /** Fan out over To Do and/or Planner per MSTODO_TASK_SOURCE. A string is the tool's error. */
 async function collectAcrossSources(token: string, selectors?: string[]): Promise<CrossSourceResult | string> {
   const todo = taskSource === "planner" ? null : await collectTasksAcrossLists(token, selectors)
-  if (taskSource !== "planner" && !todo) return "Failed to retrieve task lists"
-
+  const todoFailure = taskSource !== "planner" && !todo ? "Failed to retrieve task lists" : null
   const planner = taskSource === "todo" ? null : await collectPlannerTasks(plannerClient, token, selectors)
-  if (taskSource === "planner" && planner?.failed && planner.planNames.length === 0) {
-    return `Failed to read Planner: ${planner.failed}`
-  }
+
+  const verdict = judgeSources({ mode: taskSource, todoFailure, planner })
+  if ("error" in verdict) return verdict.error
 
   const todoCount = todo?.lists.length ?? 0
   const planCount = planner?.planNames.length ?? 0
@@ -1704,7 +1703,7 @@ async function collectAcrossSources(token: string, selectors?: string[]): Promis
     sourceCount: todoCount + planCount,
     nothingMatched: nothingMatched(todoCount, planCount),
     failedLists: todo?.failedLists ?? [],
-    plannerWarning: planner ? formatPlannerWarning(planner, taskSource) : "",
+    plannerWarning: verdict.warning,
   }
 }
 
