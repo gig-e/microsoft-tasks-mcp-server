@@ -83,6 +83,19 @@ describe("plans", () => {
     expect(plans.map((plan) => plan.id)).toEqual(["mine"])
   })
 
+  it("compares the user ID without regard to case", async () => {
+    const upper = USER.replace(/1$/, "A")
+    const { planner } = fakeFetch((call) =>
+      call.url.includes("/me?")
+        ? json({ id: upper })
+        : call.url.includes("/plans_v2?")
+          ? json({ value: [rawPlan({ container: { containerId: upper.toLowerCase(), containerType: "user" } })] })
+          : json(rawPlan({ container: { containerId: upper.toLowerCase(), containerType: "user" } })),
+    )
+    expect((await planner.listPrivatePlans("t")).map((p) => p.id)).toEqual([PLAN])
+    await expect(planner.getPrivatePlan("t", PLAN)).resolves.toMatchObject({ id: PLAN })
+  })
+
   it("caches the user ID per client", async () => {
     const { planner, calls } = fakeFetch((call) =>
       call.url.includes("/me?") ? json({ id: USER }) : json({ value: [] }),

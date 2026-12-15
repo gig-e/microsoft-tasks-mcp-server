@@ -818,3 +818,96 @@ describe("fix round 1", () => {
     expect(mapTask(task("t1", "T", { body }), []).input.notesHtml).toBe("Line one here<br>Line two")
   })
 })
+
+describe("final fix wave", () => {
+  const recurrence = { pattern: { type: "daily", interval: 1 }, range: { type: "noEnd" as const } }
+
+  it("a repeating task whose earlier occurrence was completed adopts the earlier copy", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: {
+        l1: [
+          task("t1", "Water plants", { status: "completed", recurrence }),
+          task("t2", "Water plants", { recurrence, dueDateTime: due("2027-02-01") }),
+        ],
+      },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "Water plants", "2027-01-01")] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x" } },
+    }
+    const { deps, calls, ledger } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(0)
+    expect(report.lists[0]).toMatchObject({ adopted: 1, copied: 0 })
+    expect(ledger.tasks.t2).toBe("x")
+    expect(report.lists[0].notes).toContain(
+      '"Water plants" matched an existing Planner task (same title; repeating task); it was not changed',
+    )
+  })
+
+  it("with includeCompleted the completed source stays already done and the open one adopts", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: {
+        l1: [
+          task("t1", "Water plants", { status: "completed", recurrence }),
+          task("t2", "Water plants", { recurrence }),
+        ],
+      },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "Water plants")] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x" } },
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, { ...OPTIONS, includeCompleted: true })
+    expect(calls.createTask).toBe(0)
+    expect(report.lists[0]).toMatchObject({ alreadyDone: 1, adopted: 1 })
+  })
+
+  it("a second repeating task with the same title does not also adopt the released copy", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: {
+        l1: [
+          task("t1", "Water plants", { status: "completed", recurrence }),
+          task("t2", "Water plants", { recurrence }),
+          task("t3", "Water plants", { recurrence }),
+        ],
+      },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "Water plants")] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x" } },
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(1)
+    expect(report.lists[0]).toMatchObject({ adopted: 1, copied: 1 })
+  })
+
+  it("a non-repeating open task is not adopted onto a copy whose source is still open", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: { l1: [task("t1", "Same", { recurrence }), task("t2", "Same")] },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "Same")] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x" } },
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(1)
+    expect(report.lists[0]).toMatchObject({ alreadyDone: 1, copied: 1, adopted: 0 })
+  })
+
+  it("a non-repeating task is not adopted onto a completed source's copy", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: { l1: [task("t1", "Same", { status: "completed" }), task("t2", "Same")] },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "Same")] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x" } },
+    }
+    const { deps, calls } = build(world)
+    await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(1)
+  })
+})

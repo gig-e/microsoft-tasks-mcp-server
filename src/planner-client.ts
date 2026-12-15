@@ -60,6 +60,8 @@ function toPlan(raw: RawPlan): PrivatePlan {
   return { id: raw.id, displayName: raw.displayName, etag: raw["@odata.etag"] ?? "" }
 }
 
+const sameId = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
+
 function toTask(raw: RawTask): PlanTask {
   return {
     id: raw.id,
@@ -170,13 +172,14 @@ export function createPlannerClient(graph: GraphClient) {
     // The filter is the server's job, but a plan that is not the user's must never be
     // handed out as private, so check the container here too.
     return result.value
-      .filter((raw) => raw.container?.containerType === "user" && raw.container.containerId === id)
+      .filter((raw) => raw.container?.containerType === "user" && sameId(raw.container.containerId, id))
       .map(toPlan)
   }
 
   async function getPrivatePlan(token: string, planId: string): Promise<PrivatePlan> {
     const [id, raw] = await Promise.all([getUserId(token), graph.request<RawPlan>(planUrl(planId), token)])
-    if (raw.container?.containerType !== "user" || raw.container.containerId !== id) throw new NotPrivatePlanError()
+    if (raw.container?.containerType !== "user" || !sameId(raw.container.containerId, id))
+      throw new NotPrivatePlanError()
     return toPlan(raw)
   }
 

@@ -256,6 +256,8 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
   // Planner tasks already matched or created: not available for another adoption. Every
   // ledger target counts, so a task cannot adopt a copy the ledger gives to another.
   const taken = new Set<string>(Object.values(ledger.tasks))
+  // Planner tasks matched or created in this run (a subset of what `taken` holds).
+  const used = new Set<string>()
   const listsInPlan = new Map<string, ListReport[]>()
 
   const tasksOf = async (plan: PrivatePlan): Promise<PlanTask[]> => {
@@ -371,6 +373,14 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
         continue
       }
 
+      // A ledger target whose source was completed in To Do is released for a repeating task
+      // of the same title: To Do gives the next occurrence a new ID, so this is the same series.
+      const released = new Set<string>()
+      for (const t of all) {
+        const target = ledger.tasks[t.id]
+        if (target !== undefined && t.status === "completed") released.add(target)
+      }
+
       for (const t of toCopy) {
         // What To Do holds that Planner cannot, named whatever happens to the task below.
         const names = t.hasAttachments ? await deps.listAttachmentNames(source.id, t.id) : []
@@ -388,15 +398,21 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
           continue
         }
 
-        const match = findExisting(
-          t,
-          existing.filter((p) => !taken.has(p.id)),
-        )
+        const free = existing.filter((p) => !taken.has(p.id))
+        const match =
+          findExisting(t, free) ??
+          (t.recurrence
+            ? findExisting(
+                t,
+                existing.filter((p) => released.has(p.id) && !used.has(p.id)),
+              )
+            : undefined)
         if (match) {
           taken.add(match.id)
+          used.add(match.id)
           listReport.adopted++
           listReport.notes.push(
-            `"${t.title}" matched an existing Planner task (same title and due date); it was not changed`,
+            `"${t.title}" matched an existing Planner task (${t.recurrence ? "same title; repeating task" : "same title and due date"}); it was not changed`,
           )
           noteLost()
           if (apply) {
@@ -416,6 +432,7 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
           }
           existing.push(made)
           taken.add(made.id)
+          used.add(made.id)
           ledger.tasks[t.id] = made.id
         }
         listReport.copied++

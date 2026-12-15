@@ -513,7 +513,8 @@ setting and which tools it withholds.
 
 Options: `--list <name>` (repeatable) limits it to named lists, `--include-completed` also
 copies completed tasks (as completed), `--include-empty` also creates plans for lists with
-nothing to copy. `--apply` is refused when `MSTODO_ACCESS_MODE=read`. The command only ever
+nothing to copy. `--apply` is refused when `MSTODO_ACCESS_MODE=read`. The command reads its
+settings from the shell environment or the `.env` file, not from the MCP client's config. The command only ever
 reads To Do. Writes go one at a time, and a failed task is reported and retried on the next
 run. The exit code is 1 if anything failed.
 
