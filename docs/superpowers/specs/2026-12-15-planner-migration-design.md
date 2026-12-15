@@ -139,8 +139,7 @@ Everything works with the existing sign-in and scopes. Build as designed, with t
   next occurrence exists.
 - **Checklist.**
   - Created with the task by deep insert, checked state kept.
-  - Read with `$expand=checklist` on the task. The `/checklist` collection path returns
-    404. A single item can be read at `/checklist/{itemId}`.
+  - Read with `$expand=checklist` on the task. The `/checklist` collection path returns 404. A single item can be read at `/checklist/{itemId}`.
   - Add an item: `PATCH` the task with `{ "checklist@delta": [{ displayName, isChecked }] }`.
     The spelling `checklist@odata.delta` returns 204 and does nothing.
   - Edit or remove an item: not found in the new API (item-path `PATCH` and `DELETE` give
@@ -173,10 +172,10 @@ Rules:
 - Each To Do list becomes a private plan with the same name. If a private plan with that
   name already exists, it is reused.
 - The default To Do list goes into the existing "Private tasks" plan instead of a new plan,
-  since both are the default home for quick tasks. *(Designer's call, not the owner's.)*
+  since both are the default home for quick tasks. _(Designer's call, not the owner's.)_
 - The Flagged Emails list is always skipped. Planner shows flagged mail itself.
 - By default only open tasks are copied, and a list with no open tasks gets no plan.
-  *(Designer's call: about 960 completed tasks would bury 60 open ones.)*
+  _(Designer's call: about 960 completed tasks would bury 60 open ones.)_
 - Writes go one at a time through the existing Graph client, which already retries
   throttling.
 - A ledger file in the per-user config directory (next to the token cache) records each
@@ -190,11 +189,11 @@ Rules:
   existing task with the same title and, for tasks that do not repeat, the same due date.
   A match is adopted into the ledger instead of being created again, and the report says
   so. Repeating tasks match on title alone, since To Do gives the next occurrence a new
-  ID. Nothing is stamped into the task's notes. *(Designer's call.)*
+  ID. Nothing is stamped into the task's notes. _(Designer's call.)_
 - Only lists the owner owns are copied. A list someone else shared with the owner is
   skipped and reported. A list the owner shares out is copied, and the report warns that
   the other members will not have access to the new plan. The owner has no shared lists
-  today. *(Designer's call.)*
+  today. _(Designer's call.)_
 - A failed task does not stop the run. It is reported and left out of the ledger so the
   next run retries it. The exit code is non-zero if anything failed.
 - The report is printed and also saved as a dated Markdown file in the config directory,
@@ -202,38 +201,38 @@ Rules:
 
 Field mapping:
 
-| To Do | Planner task | Notes |
-| --- | --- | --- |
-| title | `displayName` | |
-| body | `notes` | Content type kept |
-| due date | `dueDateTime.date` | Calendar day read with the existing `dueDayKey` rule, never converted through UTC |
-| start date | `startDateTime.date` | Same rule |
-| importance high / normal / low | `priority` 3 / 5 / 9 | Planner's "important", "medium", "low" |
-| status in progress | `status: inProgress` | Other open statuses become `notStarted` |
-| status completed | `status: completed` | Only with `--include-completed`. Planner will date the completion as the migration day, so the original date is added as a line in notes *(designer's call)* |
-| steps | `checklist` | Created with the task; checked state kept |
-| recurrence | `recurrence` | If the spike shows private plans support it; otherwise notes and report |
-| reminder | none | Reminder time added as a line in notes; listed in the report |
-| attachments | none | Not copied; task listed in the report with its attachment names |
-| categories | none | Listed in the report |
-| linked resources | `links` if the spike shows a clean fit, otherwise a line in notes | Builder's call |
-| My Day | none | To Do's API does not expose it |
+| To Do                          | Planner task                                                      | Notes                                                                                                                                                        |
+| ------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| title                          | `displayName`                                                     |                                                                                                                                                              |
+| body                           | `notes`                                                           | Content type kept                                                                                                                                            |
+| due date                       | `dueDateTime.date`                                                | Calendar day read with the existing `dueDayKey` rule, never converted through UTC                                                                            |
+| start date                     | `startDateTime.date`                                              | Same rule                                                                                                                                                    |
+| importance high / normal / low | `priority` 3 / 5 / 9                                              | Planner's "important", "medium", "low"                                                                                                                       |
+| status in progress             | `status: inProgress`                                              | Other open statuses become `notStarted`                                                                                                                      |
+| status completed               | `status: completed`                                               | Only with `--include-completed`. Planner will date the completion as the migration day, so the original date is added as a line in notes _(designer's call)_ |
+| steps                          | `checklist`                                                       | Created with the task; checked state kept                                                                                                                    |
+| recurrence                     | `recurrence`                                                      | If the spike shows private plans support it; otherwise notes and report                                                                                      |
+| reminder                       | none                                                              | Reminder time added as a line in notes; listed in the report                                                                                                 |
+| attachments                    | none                                                              | Not copied; task listed in the report with its attachment names                                                                                              |
+| categories                     | none                                                              | Listed in the report                                                                                                                                         |
+| linked resources               | `links` if the spike shows a clean fit, otherwise a line in notes | Builder's call                                                                                                                                               |
+| My Day                         | none                                                              | To Do's API does not expose it                                                                                                                               |
 
 ## The plan tools
 
 New tools, each classified for the access modes like every other tool:
 
-| Tool | Access | Does |
-| --- | --- | --- |
-| `get-plans` | read | The user's private plans, with open task counts |
-| `create-plan` | write | New private plan |
-| `update-plan` | write | Rename |
-| `delete-plan` | destructive | Delete a private plan and its tasks |
-| `get-plan-tasks` | read | Tasks in a plan; filter by status, like `get-tasks` |
-| `get-plan-task` | read | One task in full, with checklist, notes and recurrence |
-| `create-plan-task` | write | Title, notes, due, start, priority, recurrence, checklist |
-| `update-plan-task` | write | Same fields, plus status (complete or reopen) |
-| `delete-plan-task` | destructive | Delete a task |
+| Tool                                                                                     | Access                    | Does                                                                                                  |
+| ---------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `get-plans`                                                                              | read                      | The user's private plans, with open task counts                                                       |
+| `create-plan`                                                                            | write                     | New private plan                                                                                      |
+| `update-plan`                                                                            | write                     | Rename                                                                                                |
+| `delete-plan`                                                                            | destructive               | Delete a private plan and its tasks                                                                   |
+| `get-plan-tasks`                                                                         | read                      | Tasks in a plan; filter by status, like `get-tasks`                                                   |
+| `get-plan-task`                                                                          | read                      | One task in full, with checklist, notes and recurrence                                                |
+| `create-plan-task`                                                                       | write                     | Title, notes, due, start, priority, recurrence, checklist                                             |
+| `update-plan-task`                                                                       | write                     | Same fields, plus status (complete or reopen)                                                         |
+| `delete-plan-task`                                                                       | destructive               | Delete a task                                                                                         |
 | `create-plan-checklist-item`, `update-plan-checklist-item`, `delete-plan-checklist-item` | write, write, destructive | If the spike shows the API supports each; otherwise checklist editing goes through `update-plan-task` |
 
 Parameter names and output wording follow the matching To Do tool so an assistant that
@@ -243,7 +242,7 @@ form. Plan tools only touch plans whose container is the signed-in user; a plan 
 belongs to a group is refused with a message pointing at the existing Planner tools.
 
 `search-tasks` and `get-agenda` gain Planner private plans as a second source. Each result
-says where it came from. *(Designer's call.)*
+says where it came from. _(Designer's call.)_
 
 ## The cutover switch
 
@@ -261,7 +260,7 @@ In `both`, if the Planner side fails (a tenant that has not moved, a personal ac
 API change), `search-tasks` and `get-agenda` still return the To Do results and add an
 explicit line saying Planner could not be read and why, the same way they already name
 lists that failed. They never return a short result without saying so. There is no probe
-at startup; a user whose account has no Planner sets `todo`. *(Designer's call.)*
+at startup; a user whose account has no Planner sets `todo`. _(Designer's call.)_
 
 It gates at registration time, the same way access modes do, and an unrecognised value is
 fatal at startup for the same reason. `auth-status` reports the setting.

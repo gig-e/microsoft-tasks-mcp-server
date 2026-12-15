@@ -37,28 +37,30 @@
 
 ## File Structure
 
-| File | Responsibility |
-| --- | --- |
-| `src/graph-client.ts` (modify) | Accept extra request headers; send a body on any method that has one |
-| `src/task-source.ts` (create) | Parse `MSTODO_TASK_SOURCE`; decide whether a tool's source is enabled |
-| `src/server-core.ts` (create) | The `McpServer`, access mode, task source, `registerTool`, shared Graph client, `getAccessToken` |
-| `src/todo-index.ts` (modify) | Keeps the To Do tools and `startServer`; imports the above; search and agenda gain Planner |
-| `src/planner-mapping.ts` (create) | Pure helpers: text/HTML, priority names, recurrence translation, Planner task to `AgendaTask` |
-| `src/planner-client.ts` (create) | All calls to the unified plans API, plus the v1.0 checklist edit |
-| `src/planner-tools.ts` (create) | Registers the twelve plan tools |
-| `src/migrate.ts` (create) | Pure migration logic: list selection, task mapping, ledger, adoption, report |
-| `src/migrate-to-planner.ts` (create) | The command: arguments, token, wiring, exit code |
-| `tsdown.config.ts`, `package.json`, `.github/workflows/ci.yml`, `README.md`, `CLAUDE.md` (modify) | New entry, script, CI entry check, docs |
+| File                                                                                              | Responsibility                                                                                   |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `src/graph-client.ts` (modify)                                                                    | Accept extra request headers; send a body on any method that has one                             |
+| `src/task-source.ts` (create)                                                                     | Parse `MSTODO_TASK_SOURCE`; decide whether a tool's source is enabled                            |
+| `src/server-core.ts` (create)                                                                     | The `McpServer`, access mode, task source, `registerTool`, shared Graph client, `getAccessToken` |
+| `src/todo-index.ts` (modify)                                                                      | Keeps the To Do tools and `startServer`; imports the above; search and agenda gain Planner       |
+| `src/planner-mapping.ts` (create)                                                                 | Pure helpers: text/HTML, priority names, recurrence translation, Planner task to `AgendaTask`    |
+| `src/planner-client.ts` (create)                                                                  | All calls to the unified plans API, plus the v1.0 checklist edit                                 |
+| `src/planner-tools.ts` (create)                                                                   | Registers the twelve plan tools                                                                  |
+| `src/migrate.ts` (create)                                                                         | Pure migration logic: list selection, task mapping, ledger, adoption, report                     |
+| `src/migrate-to-planner.ts` (create)                                                              | The command: arguments, token, wiring, exit code                                                 |
+| `tsdown.config.ts`, `package.json`, `.github/workflows/ci.yml`, `README.md`, `CLAUDE.md` (modify) | New entry, script, CI entry check, docs                                                          |
 
 ---
 
 ### Task 1: Extra headers in the Graph client
 
 **Files:**
+
 - Modify: `src/graph-client.ts`
 - Test: `src/graph-client.test.ts`
 
 **Interfaces:**
+
 - Produces: `request<T>(url: string, token: string, method?: string, body?: unknown, headers?: Record<string, string>): Promise<T>`. `requestAll` is unchanged.
 
 - [ ] **Step 1: Write the failing tests** in `src/graph-client.test.ts` (extend `Call` and `fakeFetch` to record `headers`):
@@ -72,7 +74,9 @@ it("sends extra headers alongside the standard ones", async () => {
   expect(calls[0].headers["OData-Version"]).toBe("4.01")
   expect(calls[0].headers.Authorization).toBe("Bearer t")
 })
-it("keeps the extra headers on the retry after a 401", async () => { /* 401 then 204; calls[1].headers["If-Match"] set, token renewed */ })
+it("keeps the extra headers on the retry after a 401", async () => {
+  /* 401 then 204; calls[1].headers["If-Match"] set, token renewed */
+})
 it("sends a null property in a PATCH body", async () => {
   // body { dueDateTime: null } must arrive as '{"dueDateTime":null}'
 })
@@ -88,10 +92,12 @@ it("sends a null property in a PATCH body", async () => {
 ### Task 2: Task-source setting and shared registration
 
 **Files:**
+
 - Create: `src/task-source.ts`, `src/task-source.test.ts`, `src/server-core.ts`
 - Modify: `src/todo-index.ts`, `src/http-server.ts` (imports only, if it imports `server` from `todo-index.js`, keep that working through a re-export)
 
 **Interfaces:**
+
 - Produces, in `src/task-source.ts`:
   - `type TaskSource = "both" | "planner" | "todo"`
   - `type ToolSource = "todo" | "planner" | "any"`
@@ -130,10 +136,12 @@ expect(isSourceEnabled("todo", "both")).toBe(true)
 ### Task 3: Pure Planner mapping helpers
 
 **Files:**
+
 - Create: `src/planner-mapping.ts`, `src/planner-mapping.test.ts`
 - Modify: `src/agenda.ts` (add `source?: "todo" | "planner"` to `AgendaTask`)
 
 **Interfaces:**
+
 - Produces:
   - `textToHtml(text: string): string`. Escapes `&`, `<`, `>`; `\r\n` and `\n` become `<br>`.
   - `htmlToText(html: string): string`. `<br>`, `</p>`, `</div>` become newlines; other tags dropped; the five basic entities decoded; trimmed.
@@ -147,20 +155,36 @@ expect(isSourceEnabled("todo", "both")).toBe(true)
   - `planTaskToAgendaTask(task: PlanTask, planName: string): AgendaTask`. `title` from `displayName`; `status` `completed` or `notStarted`; `importance` `high` for priority <= 4, `low` for >= 8, else `normal`; `body` from `notesHtml` with `contentType: "html"`; `dueDateTime` `{ dateTime: `${dueDay}T00:00:00.0000000`, timeZone: "UTC" }` when `dueDay` is set; `listId` the plan ID; `listName` the plan name; `source: "planner"`. (`PlanTask` is defined in Task 4; declare it in this file's imports as a type-only import and build Task 4 next, or define the type here and re-export it from the client. Choose the second: `PlanTask`, `PlanChecklistItem` and `PlanTaskInput` live in `planner-mapping.ts`.)
 
 ```ts
-export interface PlanChecklistItem { id: string; displayName: string; isChecked: boolean }
+export interface PlanChecklistItem {
+  id: string
+  displayName: string
+  isChecked: boolean
+}
 export interface PlanTask {
-  id: string; planId: string; displayName: string
-  status: string; priority: number; percentComplete: number
-  dueDay: string | null; startDay: string | null
-  notesHtml: string | null; isOnMyDay: boolean
-  schedule: PlannerSchedule | null; completedDateTime: string | null
-  checklist?: PlanChecklistItem[]; etag: string
+  id: string
+  planId: string
+  displayName: string
+  status: string
+  priority: number
+  percentComplete: number
+  dueDay: string | null
+  startDay: string | null
+  notesHtml: string | null
+  isOnMyDay: boolean
+  schedule: PlannerSchedule | null
+  completedDateTime: string | null
+  checklist?: PlanChecklistItem[]
+  etag: string
 }
 export interface PlanTaskInput {
-  displayName?: string; notesHtml?: string | null
-  dueDay?: string | null; startDay?: string | null
-  priority?: number; status?: "notStarted" | "inProgress" | "completed"
-  isOnMyDay?: boolean; schedule?: PlannerSchedule | null
+  displayName?: string
+  notesHtml?: string | null
+  dueDay?: string | null
+  startDay?: string | null
+  priority?: number
+  status?: "notStarted" | "inProgress" | "completed"
+  isOnMyDay?: boolean
+  schedule?: PlannerSchedule | null
   checklist?: { displayName: string; isChecked: boolean }[] // create only
 }
 ```
@@ -172,14 +196,29 @@ expect(textToHtml("a < b & c\n\nd")).toBe("a &lt; b &amp; c<br><br>d")
 expect(htmlToText("<p>a &lt; b &amp; c</p><p>d<br>e</p>")).toBe("a < b & c\nd\ne")
 expect(htmlToText(textToHtml("x <y> & z\nw"))).toBe("x <y> & z\nw")
 expect(importanceToPriority("high")).toBe(3)
-expect(priorityName(1)).toBe("urgent"); expect(priorityName(9)).toBe("low")
-expect(toPlannerSchedule({ pattern: { type: "weekly", interval: 1, daysOfWeek: ["monday"] }, range: { type: "noEnd" } }, "2027-01-11"))
-  .toEqual({ schedule: { pattern: { type: "weekly", interval: 1, daysOfWeek: ["monday"], firstDayOfWeek: "sunday" }, patternStartDateTime: "2027-01-11T12:00:00Z" }, lost: null })
+expect(priorityName(1)).toBe("urgent")
+expect(priorityName(9)).toBe("low")
+expect(
+  toPlannerSchedule(
+    { pattern: { type: "weekly", interval: 1, daysOfWeek: ["monday"] }, range: { type: "noEnd" } },
+    "2027-01-11",
+  ),
+).toEqual({
+  schedule: {
+    pattern: { type: "weekly", interval: 1, daysOfWeek: ["monday"], firstDayOfWeek: "sunday" },
+    patternStartDateTime: "2027-01-11T12:00:00Z",
+  },
+  lost: null,
+})
 // a stored To Do recurrence carries filler fields (index "first", month 0, dayOfMonth 0): they are not sent
 // numbered range: lost === "ends after 5 occurrences"
 // no due day and no range.startDate: throws /needs a due date/
-expect(planTaskToAgendaTask(task({ dueDay: "2027-01-11", priority: 3 }), "Sample plan"))
-  .toMatchObject({ listName: "Sample plan", importance: "high", source: "planner", dueDateTime: { dateTime: "2027-01-11T00:00:00.0000000" } })
+expect(planTaskToAgendaTask(task({ dueDay: "2027-01-11", priority: 3 }), "Sample plan")).toMatchObject({
+  listName: "Sample plan",
+  importance: "high",
+  source: "planner",
+  dueDateTime: { dateTime: "2027-01-11T00:00:00.0000000" },
+})
 ```
 
 - [ ] **Step 2: Run** `pnpm exec vitest run src/planner-mapping.test.ts`. Expected: fails.
@@ -192,36 +231,48 @@ expect(planTaskToAgendaTask(task({ dueDay: "2027-01-11", priority: 3 }), "Sample
 ### Task 4: Planner client
 
 **Files:**
+
 - Create: `src/planner-client.ts`, `src/planner-client.test.ts`
 
 **Interfaces:**
+
 - Consumes: `GraphClient` and the five-argument `request` from Task 1; the types from Task 3.
 - Produces:
 
 ```ts
 export const PLANNER_BETA = "https://graph.microsoft.com/beta"
-export interface PrivatePlan { id: string; displayName: string; etag: string }
+export interface PrivatePlan {
+  id: string
+  displayName: string
+  etag: string
+}
 export class NotPrivatePlanError extends Error {} // message: "That plan is not one of your private plans. Use the Planner task tools for shared plans."
 export function createPlannerClient(graph: GraphClient): {
-  getUserId(token: string): Promise<string>                       // GET v1.0 /me?$select=id, cached per client
-  listPrivatePlans(token: string): Promise<PrivatePlan[]>         // plans_v2 filtered to containerType 'user' and the user ID
-  getPrivatePlan(token: string, planId: string): Promise<PrivatePlan>   // throws NotPrivatePlanError unless container is the user
-  createPlan(token: string, displayName: string): Promise<PrivatePlan>  // POST, then GET for the ETag
+  getUserId(token: string): Promise<string> // GET v1.0 /me?$select=id, cached per client
+  listPrivatePlans(token: string): Promise<PrivatePlan[]> // plans_v2 filtered to containerType 'user' and the user ID
+  getPrivatePlan(token: string, planId: string): Promise<PrivatePlan> // throws NotPrivatePlanError unless container is the user
+  createPlan(token: string, displayName: string): Promise<PrivatePlan> // POST, then GET for the ETag
   renamePlan(token: string, planId: string, displayName: string): Promise<void>
   deletePlan(token: string, planId: string): Promise<void>
   listPlanTasks(token: string, planId: string, opts?: { withChecklist?: boolean }): Promise<PlanTask[]>
-  getTask(token: string, taskId: string): Promise<PlanTask>       // always $expand=checklist
+  getTask(token: string, taskId: string): Promise<PlanTask> // always $expand=checklist
   createTask(token: string, planId: string, input: PlanTaskInput & { displayName: string }): Promise<PlanTask> // POST, then getTask
   updateTask(token: string, taskId: string, input: PlanTaskInput): Promise<void>
   deleteTask(token: string, taskId: string, opts?: { keepRepeating?: boolean }): Promise<void>
   addChecklistItem(token: string, taskId: string, displayName: string, isChecked?: boolean): Promise<void>
-  updateChecklistItem(token: string, taskId: string, itemId: string, change: { displayName?: string; isChecked?: boolean }): Promise<void>
+  updateChecklistItem(
+    token: string,
+    taskId: string,
+    itemId: string,
+    change: { displayName?: string; isChecked?: boolean },
+  ): Promise<void>
   deleteChecklistItem(token: string, taskId: string, itemId: string): Promise<void>
 }
 export type PlannerClient = ReturnType<typeof createPlannerClient>
 ```
 
 Decisions the signatures do not settle:
+
 - Raw to `PlanTask`: `dueDay` is `dueDateTime?.date ?? null`; `notesHtml` is `notes?.content ?? null`; `isOnMyDay` is `personalView?.isOnMyDay ?? false`; `schedule` is `recurrence?.schedule ?? null`; `etag` is `@odata.etag`.
 - `PlanTaskInput` to a body: only keys that are present are sent. `notesHtml: null` sends `notes: null`; a string sends `{ content, contentType: "html" }`. `dueDay: null` sends `dueDateTime: null`. `schedule` sends `recurrence: { schedule }`. `isOnMyDay` sends `personalView: { isOnMyDay }`. `checklist` in `updateTask` input is ignored (create only).
 - Every write reads the current ETag first, sends `If-Match` and `OData-Version: 4.01`, and on a 409 reads again and retries once; a second 409 throws `GraphRequestError` with the message `The task changed in Planner while it was being updated. Try again.`
@@ -261,29 +312,32 @@ it("says so when the checklist item does not exist", ...)
 ### Task 5: Plan tools
 
 **Files:**
+
 - Create: `src/planner-tools.ts`, `src/planner-tools.test.ts`
 - Modify: `src/todo-index.ts` (import `./planner-tools.js` for its side effect, before `startServer`)
 
 **Interfaces:**
+
 - Consumes: `registerTool`, `getAccessToken`, `graph` from `server-core.ts`; `createPlannerClient`; the mapping helpers.
 - Produces: a module that registers, each with source `"planner"`:
 
-| Tool | Access | Parameters |
-| --- | --- | --- |
-| `get-plans` | read | none |
-| `create-plan` | write | `displayName` |
-| `update-plan` | write | `planId`, `displayName` |
-| `delete-plan` | destructive | `planId` |
-| `get-plan-tasks` | read | `planId`, `status?: "open" \| "completed" \| "all"` (default `open`) |
-| `get-plan-task` | read | `taskId` |
-| `create-plan-task` | write | `planId`, `title`, `notes?`, `dueDate?`, `startDate?`, `priority?`, `recurrence?`, `checklist?: string[]`, `myDay?` |
-| `update-plan-task` | write | `taskId`, `title?`, `notes?` (null clears), `dueDate?` (null clears), `startDate?` (null clears), `priority?`, `status?: "notStarted" \| "inProgress" \| "completed"`, `recurrence?` (null stops), `myDay?` |
-| `delete-plan-task` | destructive | `taskId`, `keepRepeating?` |
-| `create-plan-checklist-item` | write | `taskId`, `title`, `isChecked?` |
-| `update-plan-checklist-item` | write | `taskId`, `itemId`, `title?`, `isChecked?` |
-| `delete-plan-checklist-item` | destructive | `taskId`, `itemId` |
+| Tool                         | Access      | Parameters                                                                                                                                                                                                  |
+| ---------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get-plans`                  | read        | none                                                                                                                                                                                                        |
+| `create-plan`                | write       | `displayName`                                                                                                                                                                                               |
+| `update-plan`                | write       | `planId`, `displayName`                                                                                                                                                                                     |
+| `delete-plan`                | destructive | `planId`                                                                                                                                                                                                    |
+| `get-plan-tasks`             | read        | `planId`, `status?: "open" \| "completed" \| "all"` (default `open`)                                                                                                                                        |
+| `get-plan-task`              | read        | `taskId`                                                                                                                                                                                                    |
+| `create-plan-task`           | write       | `planId`, `title`, `notes?`, `dueDate?`, `startDate?`, `priority?`, `recurrence?`, `checklist?: string[]`, `myDay?`                                                                                         |
+| `update-plan-task`           | write       | `taskId`, `title?`, `notes?` (null clears), `dueDate?` (null clears), `startDate?` (null clears), `priority?`, `status?: "notStarted" \| "inProgress" \| "completed"`, `recurrence?` (null stops), `myDay?` |
+| `delete-plan-task`           | destructive | `taskId`, `keepRepeating?`                                                                                                                                                                                  |
+| `create-plan-checklist-item` | write       | `taskId`, `title`, `isChecked?`                                                                                                                                                                             |
+| `update-plan-checklist-item` | write       | `taskId`, `itemId`, `title?`, `isChecked?`                                                                                                                                                                  |
+| `delete-plan-checklist-item` | destructive | `taskId`, `itemId`                                                                                                                                                                                          |
 
 Decisions:
+
 - `priority` is `z.enum(["urgent", "important", "medium", "low"])`. Dates are `YYYY-MM-DD` strings checked with `/^\d{4}-\d{2}-\d{2}$/`; a bad one returns `Dates must be YYYY-MM-DD.` without calling Graph.
 - `notes` is plain text in and out: `textToHtml` on the way in, `htmlToText` on the way out.
 - `recurrence` uses `recurrenceSchema`; run `recurrenceProblem` first and return its message; then `toPlannerSchedule`. If `lost` is set, the tool's reply ends with `Note: Planner repeats have no end, so "<lost>" was not kept.`
@@ -320,20 +374,31 @@ Plus one registration test: with `MSTODO_ACCESS_MODE=read`, `withheldTools` incl
 ### Task 6: Search and agenda across both sources
 
 **Files:**
+
 - Modify: `src/todo-index.ts` (the cross-list section, about lines 1679-1996), `src/agenda.ts`
 - Create: `src/cross-source.ts`, `src/cross-source.test.ts`
 
 **Interfaces:**
+
 - Consumes: `PlannerClient`, `planTaskToAgendaTask`, `taskSource`, `mapWithConcurrency`.
 - Produces, in `src/cross-source.ts`:
 
 ```ts
-export interface PlannerCollected { tasks: AgendaTask[]; failed: string | null; planNames: string[] }
-export async function collectPlannerTasks(client: PlannerClient, token: string, selectors?: string[]): Promise<PlannerCollected>
+export interface PlannerCollected {
+  tasks: AgendaTask[]
+  failed: string | null
+  planNames: string[]
+}
+export async function collectPlannerTasks(
+  client: PlannerClient,
+  token: string,
+  selectors?: string[],
+): Promise<PlannerCollected>
 export function formatPlannerUnavailable(reason: string | null): string
 ```
 
 Decisions:
+
 - `collectPlannerTasks` never throws. Any failure listing plans gives `{ tasks: [], failed: <describeGraphError>, planNames: [] }`. A plan whose tasks fail to load is named in `failed` as `could not read plan "<name>"` and the others are still returned.
 - `selectors` match plan IDs or names, case-insensitively, exactly like `selectLists`.
 - `formatPlannerUnavailable(null)` is `""`; otherwise `\n\n⚠️ Planner could not be read, so results cover To Do only: <reason>`.
@@ -362,35 +427,66 @@ expect(formatPlannerUnavailable("HTTP 403")).toContain("results cover To Do only
 ### Task 7: Migration logic
 
 **Files:**
+
 - Create: `src/migrate.ts`, `src/migrate.test.ts`
 
 **Interfaces:**
+
 - Consumes: `PlanTaskInput`, `PlanTask`, `PrivatePlan`, mapping helpers, `dueDayKey`.
 - Produces:
 
 ```ts
-export interface TodoList { id: string; displayName: string; wellknownListName?: string; isOwner?: boolean; isShared?: boolean }
+export interface TodoList {
+  id: string
+  displayName: string
+  wellknownListName?: string
+  isOwner?: boolean
+  isShared?: boolean
+}
 export interface TodoTask {
-  id: string; title: string; status?: string; importance?: string
+  id: string
+  title: string
+  status?: string
+  importance?: string
   body?: { content: string; contentType: string }
-  dueDateTime?: DateTimeTimeZone; startDateTime?: DateTimeTimeZone
-  completedDateTime?: DateTimeTimeZone; reminderDateTime?: DateTimeTimeZone; isReminderOn?: boolean
-  recurrence?: StoredRecurrence; categories?: string[]; hasAttachments?: boolean
+  dueDateTime?: DateTimeTimeZone
+  startDateTime?: DateTimeTimeZone
+  completedDateTime?: DateTimeTimeZone
+  reminderDateTime?: DateTimeTimeZone
+  isReminderOn?: boolean
+  recurrence?: StoredRecurrence
+  categories?: string[]
+  hasAttachments?: boolean
   checklistItems?: { displayName: string; isChecked: boolean }[]
   linkedResources?: { displayName?: string; webUrl?: string; applicationName?: string }[]
 }
-export interface Ledger { version: 1; lists: Record<string, string>; tasks: Record<string, string> }
+export interface Ledger {
+  version: 1
+  lists: Record<string, string>
+  tasks: Record<string, string>
+}
 export class LedgerError extends Error {}
-export function loadLedger(path: string): Ledger            // missing file: empty ledger; unreadable or wrong shape: LedgerError naming the path
-export function saveLedger(path: string, ledger: Ledger): void  // write `<path>.tmp`, then rename over
-export interface MigrationOptions { apply: boolean; lists?: string[]; includeCompleted: boolean; includeEmpty: boolean }
-export function selectSourceLists(lists: TodoList[], names?: string[]): { selected: TodoList[]; skipped: { name: string; reason: string }[] }
-export function mapTask(task: TodoTask, attachmentNames: string[]): { input: PlanTaskInput & { displayName: string }; lost: string[] }
+export function loadLedger(path: string): Ledger // missing file: empty ledger; unreadable or wrong shape: LedgerError naming the path
+export function saveLedger(path: string, ledger: Ledger): void // write `<path>.tmp`, then rename over
+export interface MigrationOptions {
+  apply: boolean
+  lists?: string[]
+  includeCompleted: boolean
+  includeEmpty: boolean
+}
+export function selectSourceLists(
+  lists: TodoList[],
+  names?: string[],
+): { selected: TodoList[]; skipped: { name: string; reason: string }[] }
+export function mapTask(
+  task: TodoTask,
+  attachmentNames: string[],
+): { input: PlanTaskInput & { displayName: string }; lost: string[] }
 export function findExisting(task: TodoTask, planTasks: PlanTask[]): PlanTask | undefined
 export interface MigrationDeps {
   listTodoLists(): Promise<TodoList[]>
   listTodoTasks(listId: string): Promise<TodoTask[]>
-  listAttachmentNames(listId: string, taskId: string): Promise<string[]>   // [] on failure
+  listAttachmentNames(listId: string, taskId: string): Promise<string[]> // [] on failure
   listPrivatePlans(): Promise<PrivatePlan[]>
   createPlan(displayName: string): Promise<PrivatePlan>
   listPlanTasks(planId: string): Promise<PlanTask[]>
@@ -398,14 +494,29 @@ export interface MigrationDeps {
   ledger: Ledger
   saveLedger(ledger: Ledger): void
 }
-export interface ListReport { list: string; plan: string; planAction: "created" | "reused" | "would create" | "would reuse"; copied: number; adopted: number; alreadyDone: number; failed: { title: string; reason: string }[]; lost: { title: string; items: string[] }[]; notes: string[] }
-export interface MigrationReport { applied: boolean; lists: ListReport[]; skipped: { name: string; reason: string }[] }
+export interface ListReport {
+  list: string
+  plan: string
+  planAction: "created" | "reused" | "would create" | "would reuse"
+  copied: number
+  adopted: number
+  alreadyDone: number
+  failed: { title: string; reason: string }[]
+  lost: { title: string; items: string[] }[]
+  notes: string[]
+}
+export interface MigrationReport {
+  applied: boolean
+  lists: ListReport[]
+  skipped: { name: string; reason: string }[]
+}
 export async function runMigration(deps: MigrationDeps, options: MigrationOptions): Promise<MigrationReport>
-export function formatReport(report: MigrationReport, now: Date): string   // Markdown
+export function formatReport(report: MigrationReport, now: Date): string // Markdown
 export function hasFailures(report: MigrationReport): boolean
 ```
 
 Rules to implement (all from the spec; restated because the implementer of this task sees only this task):
+
 - `selectSourceLists`: drop `wellknownListName === "flaggedEmails"` (reason `Planner shows flagged email itself`); drop lists where `isOwner === false` (reason `shared with you by someone else`); if `names` is given, keep only names matching case-insensitively and report any requested name that matched nothing as skipped with reason `no such list`.
 - Target plan name: `Private tasks` for `wellknownListName === "defaultList"`, else the list's `displayName`. Look the name up, case-insensitively, among `listPrivatePlans()` and plans created earlier in this run; reuse on a match. When two source lists resolve to the same plan, both list reports get the note `merged into the same plan as "<other list>"`. A list with `isShared === true` gets the note `other members of this list will not have access to the plan`.
 - A list is skipped (reason `no open tasks`, or `empty` with `includeCompleted`) when it has nothing to copy and `includeEmpty` is false.
@@ -458,20 +569,23 @@ it("the report contains no task or plan ids", ...)
 ### Task 8: The migrate command, build entry and docs
 
 **Files:**
+
 - Create: `src/migrate-to-planner.ts`, `src/migrate-to-planner.test.ts`
 - Modify: `tsdown.config.ts` (add the entry), `package.json` (`"migrate": "node dist/migrate-to-planner.js"`), `.github/workflows/ci.yml` (add `migrate-to-planner` to the entry loop), `README.md`, `CLAUDE.md`
 
 **Interfaces:**
+
 - Consumes: everything from Task 7; `createPlannerClient`; `createGraphClient`; `tokenManager`; `getConfigDir`; `parseAccessMode`; `./load-env.js` (import first, for `.env`).
 - Produces:
 
 ```ts
 export function parseArgs(argv: string[]): MigrationOptions | { help: true } | { error: string }
 export function refusalReason(options: MigrationOptions, env: NodeJS.ProcessEnv): string | null
-export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number>   // exit code
+export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> // exit code
 ```
 
 Decisions:
+
 - Flags: `--apply`, `--list <name>` (repeatable), `--include-completed`, `--include-empty`, `--help`. An unknown flag, or `--list` without a value, is an error with exit code 2.
 - `refusalReason` returns `MSTODO_ACCESS_MODE is read, so this install may not write. Run without --apply for a dry run.` when `apply` is true and `parseAccessMode(env.MSTODO_ACCESS_MODE)` is `read`; otherwise null.
 - Ledger path: `join(getConfigDir(), "planner-migration-ledger.json")`. Report path: `join(getConfigDir(), "planner-migration-report-<YYYYMMDD-HHmm>.md")`. Both paths are printed. A `LedgerError` prints its message plus `Move the file aside to start a fresh ledger; existing copies in Planner will be adopted by name.` and exits 1.
@@ -483,6 +597,7 @@ Decisions:
 - Not added to `bin`.
 
 Docs:
+
 - `README.md`: a section "Moving from To Do to Planner" with the retirement date, the dry-run and apply commands, what is and is not carried over (the mapping table from the spec), where the ledger and report go, and `MSTODO_TASK_SOURCE`. Add the twelve plan tools to the tool list.
 - `CLAUDE.md`: tool count, the new modules in the architecture list, `MSTODO_TASK_SOURCE` under environment configuration, and a "Planner unified plans API" note carrying the spike's rules (4.01 header, `If-Match`, HTML notes, `checklist@delta`, checklist edits through v1.0 details, beta base URL).
 
@@ -490,11 +605,20 @@ Docs:
 
 ```ts
 expect(parseArgs([])).toEqual({ apply: false, includeCompleted: false, includeEmpty: false })
-expect(parseArgs(["--apply", "--list", "A", "--list", "B", "--include-completed"])).toEqual({ apply: true, lists: ["A", "B"], includeCompleted: true, includeEmpty: false })
+expect(parseArgs(["--apply", "--list", "A", "--list", "B", "--include-completed"])).toEqual({
+  apply: true,
+  lists: ["A", "B"],
+  includeCompleted: true,
+  includeEmpty: false,
+})
 expect(parseArgs(["--list"])).toEqual({ error: expect.stringMatching(/--list needs a name/) })
 expect(parseArgs(["--aply"])).toEqual({ error: expect.stringMatching(/Unknown option/) })
-expect(refusalReason({ apply: true, includeCompleted: false, includeEmpty: false }, { MSTODO_ACCESS_MODE: "read" })).toMatch(/may not write/)
-expect(refusalReason({ apply: false, includeCompleted: false, includeEmpty: false }, { MSTODO_ACCESS_MODE: "read" })).toBeNull()
+expect(
+  refusalReason({ apply: true, includeCompleted: false, includeEmpty: false }, { MSTODO_ACCESS_MODE: "read" }),
+).toMatch(/may not write/)
+expect(
+  refusalReason({ apply: false, includeCompleted: false, includeEmpty: false }, { MSTODO_ACCESS_MODE: "read" }),
+).toBeNull()
 expect(refusalReason({ apply: true, includeCompleted: false, includeEmpty: false }, {})).toBeNull()
 ```
 
