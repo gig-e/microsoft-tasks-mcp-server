@@ -26,3 +26,6 @@ spec/
 # Generated files
 *.d.ts
 *.js.map
+
+# Local build notes
+.superpowers/

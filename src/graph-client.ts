@@ -98,6 +98,7 @@ export function createGraphClient(deps: GraphClientDeps) {
     token: string,
     method: string,
     body?: unknown,
+    headers?: Record<string, string>,
   ): Promise<{ data: T; token: string }> {
     let currentToken = token
     const attempt = (bearer: string) =>
@@ -108,6 +109,7 @@ export function createGraphClient(deps: GraphClientDeps) {
           Accept: "application/json",
           Authorization: `Bearer ${bearer}`,
           "Content-Type": "application/json",
+          ...headers,
         },
         ...(body !== undefined && (method === "POST" || method === "PATCH") ? { body: JSON.stringify(body) } : {}),
       })
@@ -161,9 +163,18 @@ export function createGraphClient(deps: GraphClientDeps) {
     }
   }
 
-  /** One Graph request. Throws GraphRequestError on failure; resolves undefined on 204. */
-  async function request<T>(url: string, token: string, method = "GET", body?: unknown): Promise<T> {
-    return (await send<T>(url, token, method, body)).data
+  /**
+   * One Graph request. `headers` are sent after the standard ones, so a caller can add
+   * If-Match or OData-Version. Throws GraphRequestError on failure; resolves undefined on 204.
+   */
+  async function request<T>(
+    url: string,
+    token: string,
+    method = "GET",
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<T> {
+    return (await send<T>(url, token, method, body, headers)).data
   }
 
   /**

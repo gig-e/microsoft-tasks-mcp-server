@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createGraphClient, GraphRequestError, MAX_PAGES, MS_GRAPH_BASE, redactUrl } from "./graph-client.js"
 
-type Call = { url: string; method: string; token: string; body?: string }
+type Call = { url: string; method: string; token: string; headers: Record<string, string>; body?: string }
 
 /** A fake fetch that answers each call from `respond` and records what was sent. */
 function fakeFetch(respond: (call: Call, index: number) => Response) {
@@ -13,6 +13,7 @@ function fakeFetch(respond: (call: Call, index: number) => Response) {
       url: String(input),
       method: init?.method ?? "GET",
       token: headers.Authorization?.replace(/^Bearer /, "") ?? "",
+      headers,
       body: typeof init?.body === "string" ? init.body : undefined,
     }
     calls.push(call)
@@ -183,6 +184,39 @@ describe("request", () => {
 
     expect(calls[0].body).toBe('{"title":"a"}')
     expect(calls[1].body).toBeUndefined()
+  })
+  it("sends extra headers alongside the standard ones", async () => {
+    const { fetch, calls } = fakeFetch(() => new Response(null, { status: 204 }))
+    const graph = createGraphClient({ fetch, renewToken: noRenewal })
+
+    await graph.request(`${MS_GRAPH_BASE}/x`, "t", "PATCH", { a: 1 }, { "If-Match": 'W/"e"', "OData-Version": "4.01" })
+
+    expect(calls[0].headers["If-Match"]).toBe('W/"e"')
+    expect(calls[0].headers["OData-Version"]).toBe("4.01")
+    expect(calls[0].headers.Authorization).toBe("Bearer t")
+    expect(calls[0].headers.Accept).toBe("application/json")
+  })
+
+  it("keeps the extra headers on the retry after a 401", async () => {
+    const { fetch, calls } = fakeFetch((call) =>
+      call.token === "stale" ? new Response("", { status: 401 }) : new Response(null, { status: 204 }),
+    )
+    const graph = createGraphClient({ fetch, renewToken: async () => "fresh" })
+
+    await graph.request(`${MS_GRAPH_BASE}/x`, "stale", "DELETE", undefined, { "If-Match": 'W/"e"' })
+
+    expect(calls.map((call) => call.token)).toEqual(["stale", "fresh"])
+    expect(calls[1].headers["If-Match"]).toBe('W/"e"')
+    expect(calls[1].headers.Authorization).toBe("Bearer fresh")
+  })
+
+  it("sends a null property in a PATCH body", async () => {
+    const { fetch, calls } = fakeFetch(() => new Response(null, { status: 204 }))
+    const graph = createGraphClient({ fetch, renewToken: noRenewal })
+
+    await graph.request(`${MS_GRAPH_BASE}/x`, "t", "PATCH", { dueDateTime: null })
+
+    expect(calls[0].body).toBe('{"dueDateTime":null}')
   })
 })
 

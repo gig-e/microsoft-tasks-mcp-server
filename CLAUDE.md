@@ -79,7 +79,7 @@ Built with **ts-builds 4** (tsdown, vitest 5) on **pnpm 12**. Non-obvious, load-
 
 This is a Model Context Protocol (MCP) server that enables AI assistants to interact with Microsoft To Do via the Microsoft Graph API. The codebase follows a modular architecture:
 
-1. **MCP Server** (`src/todo-index.ts`): Core server implementing the MCP protocol with 21 tools for Microsoft To Do and Planner operations
+1. **MCP Server** (`src/todo-index.ts`): Core server implementing the MCP protocol with the To Do tools, the Planner tools, and the shared registration in `src/server-core.ts`; 33 tools in all
 2. **CLI Wrapper** (`src/cli.ts`): Executable entry point
 3. **Auth Flow** (`src/auth-server.ts`): One-shot interactive sign-in via MSAL Node `PublicClientApplication.acquireTokenInteractive()`: authorization code + PKCE, no client secret, no hand-rolled HTTP server (MSAL's own loopback server, bound to 127.0.0.1, handles the callback)
 4. **MSAL Client** (`src/msal-client.ts`): Shared `PublicClientApplication` factory, scopes, and the encrypted MSAL cache plugin
@@ -92,11 +92,17 @@ This is a Model Context Protocol (MCP) server that enables AI assistants to inte
 11. **HTTP Server** (`src/http-server.ts`): Cloud connector entry: `StreamableHTTPServerTransport` on `node:http`, `/mcp` gated by a constant-time bearer check, unauthenticated `GET /health`
 12. **Cloud Seeder** (`src/seed-cloud-token.ts`): Decrypts the local cache with whichever key wrote it (machine ID, then `MSTODO_ENCRYPTION_KEY`, via `decryptWithAnyKey`) and re-encrypts it with `MSTODO_ENCRYPTION_KEY`; no Azure SDK, upload is a manual `az keyvault secret set`
 13. **Local Proxy** (`src/local-proxy.ts`): stdio ↔ HTTP relay for Claude Desktop (replaces `mcp-remote`); tracks `Mcp-Session-Id` and unwraps SSE-framed responses
+14. **Server Core** (`src/server-core.ts`): the `McpServer`, access mode, task source, `registerTool`, the shared Graph client and `getAccessToken`; `todo-index.ts` and `planner-tools.ts` both register through it
+15. **Task Source** (`src/task-source.ts`): parses `MSTODO_TASK_SOURCE` (`both` | `planner` | `todo`) and decides whether a tool is registered
+16. **Planner Client** (`src/planner-client.ts`): every call to the unified plans API, plus the v1.0 checklist edit
+17. **Planner Tools** (`src/planner-tools.ts`): registers the twelve plan tools (importing it registers them)
+18. **Planner Mapping** (`src/planner-mapping.ts`): pure helpers for text/HTML, priority, recurrence and task-to-agenda mapping
+19. **Migration** (`src/migrate.ts`, `src/migrate-to-planner.ts`): `migrate.ts` is pure logic (list selection, task mapping, ledger, adoption, report) tested with plain values; `migrate-to-planner.ts` is the `pnpm run migrate` command (dry run unless `--apply`; refuses `--apply` in read mode; To Do is read with GET only; ledger and report live in the config directory, never the repo). It runs `main` only when `process.argv[1]` ends in `migrate-to-planner.js`, not behind an `import.meta.url` guard
 
 ### Key Architectural Patterns
 
 - **Access-mode gating**: tools are registered through `registerTool(access, ...)` in
-  `todo-index.ts`, which drops any tool the configured mode disallows. Withheld tools never
+  `server-core.ts`, which drops any tool the configured mode disallows. Withheld tools never
   appear in `tools/list`. Gating at registration, not at call time, is deliberate.
   **Every new tool must be classified** `read` | `write` | `destructive`; "destructive"
   means it can delete user data, including indirectly (`archive-completed-tasks` deletes
@@ -133,10 +139,25 @@ The server communicates with Microsoft Graph API v1.0:
 - Three-level hierarchy: Lists → Tasks → Checklist Items
 - Supports OData query parameters for filtering and sorting
 
+### Planner unified plans API
+
+Private plans use the beta "unified plans" API, not `/v1.0/planner/plans`. Rules learned in
+the spike (details in `docs/superpowers/specs/2026-12-15-planner-migration-design.md`):
+
+- Base URL `https://graph.microsoft.com/beta`; plans at `/planner/plans_v2`, tasks at `/planner/tasks_v2`. A private plan's container is `{ containerType: "user", containerId: <user id> }`.
+- Every write sends `OData-Version: 4.01`, and `PATCH`/`DELETE` also send `If-Match` (412 without it; a stale ETag gives 409, so read again and retry once).
+- `PATCH` returns 204 and a create sent with 4.01 returns no ETag: read the item again.
+- Notes are HTML only (`contentType: "html"`); `text` is rejected. Escape plain text and turn line breaks into `<br>`.
+- Dates are `{ "date": "YYYY-MM-DD" }`; read the `date` back as the calendar day, never convert through UTC.
+- Read checklists with `$expand=checklist` (the `/checklist` collection path 404s). Add an item with `"checklist@delta": [...]` (`checklist@odata.delta` silently does nothing).
+- Edit or remove a checklist item through v1.0 task details: `PATCH /v1.0/planner/tasks/{id}/details` with the details object's own ETag and no 4.01 header. Item IDs are the same in both APIs.
+- List through `graph.requestAll` so a second page is never dropped.
+
 ### Environment Configuration
 
 - `MSTODO_TOKEN_FILE`: Custom path for the encrypted token cache (defaults to the per-user app-data location; see above)
 - `MSTODO_ACCESS_MODE`: `read` | `write` | `full`. Sets how much of the tool surface to expose (defaults to `full`; invalid values exit non-zero)
+- `MSTODO_TASK_SOURCE`: `both` | `planner` | `todo`. Which task system's tools to expose (defaults to `both`; invalid values exit non-zero). `planner` withholds the To Do tools; `todo` withholds the plan tools; search and agenda follow it
 - `MSTODO_TIMEZONE`: IANA zone used by `get-agenda` to decide which day is "today" (defaults to the server's local zone; the tool's `timeZone` param overrides it)
 - `.env` file required for authentication with CLIENT_ID, TENANT_ID (no CLIENT_SECRET; public client)
 

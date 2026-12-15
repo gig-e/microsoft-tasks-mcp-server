@@ -23,6 +23,7 @@ export interface AgendaTask {
   dueDateTime?: DateTimeTimeZone
   listId: string
   listName: string
+  source?: "todo" | "planner"
 }
 
 export type AgendaBucket = "overdue" | "today" | "tomorrow" | "upcoming" | "noDueDate"
