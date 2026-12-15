@@ -1,7 +1,7 @@
 {
-  "name": "microsoft-todo-mcp-server",
-  "version": "2.3.0",
-  "description": "Microsoft Todo MCP service for Claude and Cursor. Fork of @jhirono/todomcp",
+  "name": "microsoft-tasks-mcp-server",
+  "version": "2.4.0",
+  "description": "MCP server for Claude and Cursor covering Microsoft To Do and Planner private plans. Fork of @jhirono/todomcp",
   "main": "dist/todo-index.js",
   "dependencies": {
     "@azure/identity": "^4.14.1",
@@ -38,18 +38,19 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gig-e/microsoft-todo-mcp-server.git"
+    "url": "git+https://github.com/gig-e/microsoft-tasks-mcp-server.git"
   },
   "keywords": [
     "mcp",
     "cursor",
     "claude",
     "microsoft-todo",
+    "microsoft-planner",
     "todo"
   ],
   "author": "Jordan Burke <jordan.burke@gmail.com>",
   "license": "MIT",
-  "homepage": "https://github.com/gig-e/microsoft-todo-mcp-server#readme",
+  "homepage": "https://github.com/gig-e/microsoft-tasks-mcp-server#readme",
   "devDependencies": {
     "@types/node": "^22.20.5",
     "ts-builds": "^4.7.0",
@@ -60,7 +61,12 @@
     "node": ">=22.18.0"
   },
   "bin": {
+    "microsoft-tasks-mcp-server": "./dist/cli.js",
     "microsoft-todo-mcp-server": "./dist/cli.js",
+    "mstasks": "./dist/cli.js",
+    "mstasks-config": "./dist/create-mcp-config.js",
+    "mstasks-setup": "./dist/setup.js",
+    "mstasks-auth": "./dist/auth-server.js",
     "mstodo": "./dist/cli.js",
     "mstodo-config": "./dist/create-mcp-config.js",
     "mstodo-setup": "./dist/setup.js",

@@ -25,7 +25,7 @@ export class TokenManager {
   configurationProblem(): string | undefined {
     return process.env.CLIENT_ID
       ? undefined
-      : "CLIENT_ID is not set. Add it to the .env file (run 'pnpm run setup' or 'mstodo-setup'), then restart the MCP client."
+      : "CLIENT_ID is not set. Add it to the .env file (run 'pnpm run setup' or 'mstasks-setup'), then restart the MCP client."
   }
 
   // Acquires a token silently against MSAL's own encrypted cache. As a public client,
@@ -111,7 +111,7 @@ Your Microsoft To Do session has expired or could not be refreshed silently.
 
 To fix this:
 1. Open a new terminal
-2. Navigate to the microsoft-todo-mcp-server directory
+2. Navigate to the microsoft-tasks-mcp-server directory
 3. Run: pnpm run auth
 4. Complete the authentication in your browser
 5. Restart Claude Desktop to use the new session
