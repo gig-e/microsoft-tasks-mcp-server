@@ -167,7 +167,11 @@ export function createPlannerClient(graph: GraphClient) {
       `${PLANNER_BETA}/planner/plans_v2?$filter=${encodeURIComponent(filter)}`,
       token,
     )
-    return result.value.map(toPlan)
+    // The filter is the server's job, but a plan that is not the user's must never be
+    // handed out as private, so check the container here too.
+    return result.value
+      .filter((raw) => raw.container?.containerType === "user" && raw.container.containerId === id)
+      .map(toPlan)
   }
 
   async function getPrivatePlan(token: string, planId: string): Promise<PrivatePlan> {

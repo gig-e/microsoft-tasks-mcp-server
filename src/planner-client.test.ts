@@ -67,6 +67,22 @@ describe("plans", () => {
     expect(calls[1].url).not.toContain(" ")
   })
 
+  it("drops plans whose container is not the user, even if the filter let them through", async () => {
+    const { planner } = fakeFetch((call) =>
+      call.url.includes("/me?")
+        ? json({ id: USER })
+        : json({
+            value: [
+              rawPlan({ id: "mine" }),
+              rawPlan({ id: "shared", container: { containerId: "some-group", containerType: "group" } }),
+              rawPlan({ id: "other", container: { containerId: "someone-else", containerType: "user" } }),
+            ],
+          }),
+    )
+    const plans = await planner.listPrivatePlans("t")
+    expect(plans.map((plan) => plan.id)).toEqual(["mine"])
+  })
+
   it("caches the user ID per client", async () => {
     const { planner, calls } = fakeFetch((call) =>
       call.url.includes("/me?") ? json({ id: USER }) : json({ value: [] }),
