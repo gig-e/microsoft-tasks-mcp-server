@@ -93,7 +93,7 @@ export interface StoredRecurrence {
 // sending. Upstream found that live Graph silently drops a field the type does not use
 // (dayOfMonth on weekly, firstDayOfWeek on relativeMonthly) instead of the documented
 // error, so those are refused too: the caller would otherwise believe the field took effect.
-const PATTERN_FIELDS: Record<string, { required: string[]; allowed: string[] }> = {
+export const PATTERN_FIELDS: Record<string, { required: string[]; allowed: string[] }> = {
   daily: { required: [], allowed: [] },
   weekly: { required: ["daysOfWeek"], allowed: ["daysOfWeek", "firstDayOfWeek"] },
   absoluteMonthly: { required: ["dayOfMonth"], allowed: ["dayOfMonth"] },
