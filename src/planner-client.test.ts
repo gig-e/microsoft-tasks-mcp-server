@@ -218,8 +218,20 @@ describe("tasks", () => {
     expect(calls[0].url).toBe(`${PLANNER_BETA}/planner/tasks_v2/a%2Fb?$expand=checklist`)
   })
 
+  /** Answers a createTask run: the beta create and read-back, /me, and the v1.0 task used for assigning. */
+  const createFake = (v1: (call: Call, n: number) => Response) => {
+    let v1Calls = 0
+    return fakeFetch((call) => {
+      if (call.url.includes("/me?")) return json({ id: USER })
+      if (call.url.startsWith(`${MS_GRAPH_BASE}/planner/tasks/`)) return v1(call, v1Calls++)
+      return call.method === "POST" ? json({ id: TASK }, 201) : json(rawTask())
+    })
+  }
+  const unassigned = (call: Call) =>
+    call.method === "GET" ? json({ "@odata.etag": 'W/"v1"', assignments: {} }) : noContent()
+
   it("creates a task with html notes, date-only due, and checklist, then reads it back", async () => {
-    const { planner, calls } = fakeFetch((call) => (call.method === "POST" ? json({ id: TASK }, 201) : json(rawTask())))
+    const { planner, calls } = createFake(unassigned)
 
     const task = await planner.createTask("t", PLAN, {
       displayName: "Sample task",
@@ -243,6 +255,22 @@ describe("tasks", () => {
     })
     expect(calls[1].method).toBe("GET")
     expect(calls[1].url).toBe(`${PLANNER_BETA}/planner/tasks_v2/${TASK}?$expand=checklist`)
+  })
+
+  it("assigns the new task to the signed-in user after creating it", async () => {
+    const { planner, calls } = createFake(unassigned)
+    await planner.createTask("t", PLAN, { displayName: "Sample task" })
+    const patch = calls.find((c) => c.method === "PATCH")!
+    expect(patch.url).toBe(`${MS_GRAPH_BASE}/planner/tasks/${TASK}`)
+    expect(calls.indexOf(patch)).toBeGreaterThan(calls.findIndex((c) => c.url.includes("tasks_v2/")))
+  })
+
+  it("says the task was created but not assigned when the assignment fails twice", async () => {
+    const { planner, calls } = createFake((call) => (call.method === "GET" ? unassigned(call) : json({}, 412)))
+    await expect(planner.createTask("t", PLAN, { displayName: "Sample task" })).rejects.toThrow(
+      /task was created but could not be assigned to you: .*changed in Planner/,
+    )
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2)
   })
 
   it("updates with If-Match from a fresh read and the 4.01 header", async () => {
@@ -421,5 +449,57 @@ describe("checklist", () => {
   it("reports a conflict when the details keep changing", async () => {
     const { planner } = fakeFetch((call) => (call.method === "GET" ? json(details) : json({}, 409)))
     await expect(planner.deleteChecklistItem("t", TASK, "c1")).rejects.toThrow(/changed in Planner/)
+  })
+})
+
+describe("assignToMe", () => {
+  const v1Url = `${MS_GRAPH_BASE}/planner/tasks/${TASK}`
+  const v1Task = (assignments: Record<string, unknown>, etag = 'W/"v1"') => json({ "@odata.etag": etag, assignments })
+
+  it("patches the v1.0 task with If-Match, no OData-Version and the exact body", async () => {
+    const { planner, calls } = fakeFetch((call) => {
+      if (call.url.includes("/me?")) return json({ id: USER })
+      return call.method === "GET" ? v1Task({}) : noContent()
+    })
+    await planner.assignToMe("t", TASK)
+    const get = calls.find((c) => c.url === v1Url && c.method === "GET")!
+    expect(get).toBeDefined()
+    const patch = calls.find((c) => c.method === "PATCH")!
+    expect(patch.url).toBe(v1Url)
+    expect(patch.headers["If-Match"]).toBe('W/"v1"')
+    expect(Object.keys(patch.headers).map((k) => k.toLowerCase())).not.toContain("odata-version")
+    expect(patch.body).toEqual({
+      assignments: { [USER]: { "@odata.type": "#microsoft.graph.plannerAssignment", orderHint: " !" } },
+    })
+  })
+
+  it("sends nothing when already assigned, whatever the case of the ID", async () => {
+    const lower = "aaaaaaaa-0000-0000-0000-00000000000b"
+    const { planner, calls } = fakeFetch((call) =>
+      call.url.includes("/me?") ? json({ id: lower }) : v1Task({ [lower.toUpperCase()]: {} }),
+    )
+    await planner.assignToMe("t", TASK)
+    expect(calls.some((c) => c.method !== "GET")).toBe(false)
+  })
+
+  it("assigns when only someone else is assigned", async () => {
+    const { planner, calls } = fakeFetch((call) => {
+      if (call.url.includes("/me?")) return json({ id: USER })
+      return call.method === "GET" ? v1Task({ "someone-else": {} }) : noContent()
+    })
+    await planner.assignToMe("t", TASK)
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1)
+  })
+
+  it("reads again and retries once on 412 with the fresh ETag", async () => {
+    let gets = 0
+    const { planner, calls } = fakeFetch((call) => {
+      if (call.url.includes("/me?")) return json({ id: USER })
+      if (call.method === "GET") return v1Task({}, gets++ === 0 ? 'W/"old"' : 'W/"new"')
+      return calls.filter((c) => c.method === "PATCH").length === 1 ? json({}, 412) : noContent()
+    })
+    await planner.assignToMe("t", TASK)
+    const patches = calls.filter((c) => c.method === "PATCH")
+    expect(patches.map((c) => c.headers["If-Match"])).toEqual(['W/"old"', 'W/"new"'])
   })
 })

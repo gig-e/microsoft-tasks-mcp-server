@@ -152,6 +152,7 @@ the spike (details in `docs/superpowers/specs/2026-12-15-planner-migration-desig
 - Dates are `{ "date": "YYYY-MM-DD" }`; read the `date` back as the calendar day, never convert through UTC.
 - Read checklists with `$expand=checklist` (the `/checklist` collection path 404s). Add an item with `"checklist@delta": [...]` (`checklist@odata.delta` silently does nothing).
 - Edit or remove a checklist item through v1.0 task details: `PATCH /v1.0/planner/tasks/{id}/details` with the details object's own ETag and no 4.01 header. Item IDs are the same in both APIs.
+- Planner's My tasks lists only tasks assigned to the signed-in user, so `createTask` assigns every new task to its owner (`assignToMe`: read `GET /v1.0/planner/tasks/{id}`, then `PATCH` it with the ETag in `If-Match`, no 4.01 header, retry once on 409 or 412). `pnpm run migrate -- --apply` also assigns adopted and already-copied tasks that are unassigned, so a rerun repairs older copies.
 - List through `graph.requestAll` so a second page is never dropped.
 
 ### Environment Configuration

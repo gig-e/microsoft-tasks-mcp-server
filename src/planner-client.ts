@@ -2,7 +2,7 @@
 //
 // Every call to the beta "unified plans" Graph API (plans_v2 / tasks_v2), plus the v1.0
 // task-details call that edits and removes checklist items. Private plans only.
-import { type GraphClient, GraphRequestError, MS_GRAPH_BASE } from "./graph-client.js"
+import { describeGraphError, type GraphClient, GraphRequestError, MS_GRAPH_BASE } from "./graph-client.js"
 import type { PlanChecklistItem, PlannerSchedule, PlanTask, PlanTaskInput } from "./planner-mapping.js"
 
 export type { PlanChecklistItem, PlannerSchedule, PlanTask, PlanTaskInput }
@@ -49,6 +49,11 @@ interface RawTask {
   recurrence?: { schedule?: PlannerSchedule | null } | null
   completedDateTime?: string | null
   checklist?: { id: string; displayName: string; isChecked?: boolean }[]
+}
+
+interface RawAssignedTask {
+  "@odata.etag"?: string
+  assignments?: Record<string, unknown> | null
 }
 
 interface RawDetails {
@@ -162,6 +167,34 @@ export function createPlannerClient(graph: GraphClient) {
   const taskUrl = (taskId: string) => `${PLANNER_BETA}/planner/tasks_v2/${encodeURIComponent(taskId)}`
   const detailsUrl = (taskId: string) => `${MS_GRAPH_BASE}/planner/tasks/${encodeURIComponent(taskId)}/details`
 
+  const v1TaskUrl = (taskId: string) => `${MS_GRAPH_BASE}/planner/tasks/${encodeURIComponent(taskId)}`
+
+  // The beta task type has no assignments, so assign through the v1.0 view of the same task
+  // (same IDs). Planner's "My tasks" lists only tasks assigned to the signed-in user, so a
+  // task in a private plan that is not assigned to its owner never shows there. No 4.01
+  // header on this write, and an ETag mismatch is a 412 rather than a 409.
+  async function assignToMe(token: string, taskId: string): Promise<void> {
+    const me = await getUserId(token)
+    const url = v1TaskUrl(taskId)
+    for (let attempt = 0; ; attempt++) {
+      const current = await graph.request<RawAssignedTask>(url, token)
+      if (Object.keys(current.assignments ?? {}).some((key) => sameId(key, me))) return
+      try {
+        await graph.request<void>(
+          url,
+          token,
+          "PATCH",
+          { assignments: { [me]: { "@odata.type": "#microsoft.graph.plannerAssignment", orderHint: " !" } } },
+          { "If-Match": current["@odata.etag"] ?? "" },
+        )
+        return
+      } catch (error) {
+        if (!isConflict(error, [409, 412])) throw error
+        if (attempt >= 1) throw new GraphRequestError(CONFLICT_MESSAGE, (error as GraphRequestError).status)
+      }
+    }
+  }
+
   async function listPrivatePlans(token: string): Promise<PrivatePlan[]> {
     const id = await getUserId(token)
     const filter = `container/containerType eq 'user' and container/containerId eq '${id}'`
@@ -233,7 +266,15 @@ export function createPlannerClient(graph: GraphClient) {
       body,
       ODATA_401,
     )
-    return getTask(token, created.id)
+    const task = await getTask(token, created.id)
+    try {
+      await assignToMe(token, created.id)
+    } catch (error) {
+      throw new Error(`The task was created but could not be assigned to you: ${describeGraphError(error)}`, {
+        cause: error,
+      })
+    }
+    return task
   }
 
   async function updateTask(token: string, taskId: string, input: PlanTaskInput): Promise<void> {
@@ -310,6 +351,7 @@ export function createPlannerClient(graph: GraphClient) {
     deletePlan,
     listPlanTasks,
     getTask,
+    assignToMe,
     createTask,
     updateTask,
     deleteTask,

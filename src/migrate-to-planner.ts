@@ -177,6 +177,7 @@ export async function run(argv: string[], env: NodeJS.ProcessEnv, io: RunIo): Pr
     createPlan: async (name) => planner.createPlan(await token(), name),
     listPlanTasks: async (planId) => planner.listPlanTasks(await token(), planId),
     createTask: async (planId, input) => planner.createTask(await token(), planId, input),
+    ensureAssigned: async (taskId) => planner.assignToMe(await token(), taskId),
     ledger,
     saveLedger: (l) => saveLedger(ledgerPath, l),
   }

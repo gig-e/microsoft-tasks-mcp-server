@@ -214,6 +214,12 @@ export interface MigrationDeps {
   createTask(planId: string, input: PlanTaskInput & { displayName: string }): Promise<PlanTask>
   ledger: Ledger
   saveLedger(ledger: Ledger): void
+  /**
+   * Makes sure an existing Planner task is assigned to the signed-in user. Called in an
+   * apply run for tasks that were adopted or already done, so a rerun repairs copies made
+   * before assignment existed; tasks created in the run are assigned by `createTask`.
+   */
+  ensureAssigned?(taskId: string): Promise<void>
 }
 
 export interface ListReport {
@@ -393,6 +399,15 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
         const noteLost = () => {
           if (lost.length > 0) listReport.lost.push({ title: t.title, items: lost })
         }
+        // Never stops the run: a failure is that task's failure, and nothing is created.
+        const assign = async (taskId: string) => {
+          if (!apply || !deps.ensureAssigned) return
+          try {
+            await deps.ensureAssigned(taskId)
+          } catch (error) {
+            listReport.failed.push({ title: t.title, reason: `could not assign to you: ${describeGraphError(error)}` })
+          }
+        }
 
         const target = ledger.tasks[t.id]
         const mapped = target === undefined ? undefined : existing.find((p) => p.id === target)
@@ -400,6 +415,7 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
           taken.add(mapped.id)
           listReport.alreadyDone++
           noteLost()
+          await assign(mapped.id)
           continue
         }
 
@@ -424,6 +440,7 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
             ledger.tasks[t.id] = match.id
             save()
           }
+          await assign(match.id)
           continue
         }
 

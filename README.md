@@ -476,7 +476,7 @@ sign-in and scopes. `search-tasks` and `get-agenda` also cover private plans.
 - **`delete-plan`** 🔴 - Delete a private plan and its tasks
 - **`get-plan-tasks`** 🟢 - List the tasks in a plan
 - **`get-plan-task`** 🟢 - Get one task, with its notes and checklist
-- **`create-plan-task`** 🟡 - Add a task to a plan (dates, priority, notes, recurrence, checklist)
+- **`create-plan-task`** 🟡 - Add a task to a plan (dates, priority, notes, recurrence, checklist). The task is assigned to you, so it shows in Planner's My tasks
 - **`update-plan-task`** 🟡 - Change a task, including completing it
 - **`delete-plan-task`** 🔴 - Delete a task
 - **`create-plan-checklist-item`** 🟡 - Add a checklist item to a task
@@ -516,6 +516,10 @@ setting and which tools it withholds.
    ```bash
    pnpm run migrate -- --apply
    ```
+
+   Copied tasks are assigned to you so they show in Planner's My tasks. Rerunning
+   `pnpm run migrate -- --apply` also assigns any already-copied tasks that are unassigned,
+   for example copies made by an earlier version.
 
 4. Check the plans in Planner. Use both sides as long as you like, then set
    `MSTASKS_TASK_SOURCE=planner`.

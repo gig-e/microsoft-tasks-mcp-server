@@ -56,10 +56,13 @@ interface World {
   failListTasks?: string[] // list ids whose To Do tasks cannot be read
   failPlanTasks?: boolean
   ledger?: Ledger
+  ensureAssigned?: "ok" | "throws" // omitted: the dependency is not provided
+  assignFailTaskIds?: string[]
 }
 
 function build(world: World) {
   const calls = { createPlan: 0, createTask: 0, saveLedger: 0, listPlanTasks: 0, listAttachmentNames: 0 }
+  const assigned: string[] = []
   const created: { planId: string; input: PlanTaskInput & { displayName: string } }[] = []
   const ledger: Ledger = world.ledger ?? { version: 1, lists: {}, tasks: {} }
   let n = 0
@@ -115,7 +118,14 @@ function build(world: World) {
       if (world.saveThrowsAt === calls.saveLedger) throw new Error("disk full")
     },
   }
-  return { deps, calls, created, ledger }
+  if (world.ensureAssigned) {
+    deps.ensureAssigned = async (taskId) => {
+      assigned.push(taskId)
+      if (world.ensureAssigned === "throws" || world.assignFailTaskIds?.includes(taskId))
+        throw new Error("assignment refused")
+    }
+  }
+  return { deps, calls, created, ledger, assigned }
 }
 
 const planTask = (id: string, planId: string, displayName: string, dueDay: string | null = null): PlanTask => ({
@@ -935,4 +945,80 @@ describe("follow-up fix", () => {
       expect(ledger.tasks.t3).not.toBe("x")
     })
   }
+})
+
+describe("runMigration ensureAssigned", () => {
+  const adoptWorld = (extra: Partial<World> = {}): World => ({
+    lists: [list("l1", "Sample list")],
+    tasks: { l1: [task("t1", "One"), task("t2", "Two")] },
+    plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+    planTasks: { p1: [planTask("x1", "p1", "One"), planTask("x2", "p1", "Two")] },
+    ensureAssigned: "ok",
+    ...extra,
+  })
+
+  it("is called for adopted tasks in an apply run", async () => {
+    const { deps, assigned, calls } = build(adoptWorld())
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0]).toMatchObject({ adopted: 2, copied: 0 })
+    expect(assigned.sort()).toEqual(["x1", "x2"])
+    expect(calls.createTask).toBe(0)
+    expect(hasFailures(report)).toBe(false)
+  })
+
+  it("is called for tasks already done through the ledger", async () => {
+    const world = adoptWorld({ ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x1", t2: "x2" } } })
+    const { deps, assigned } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0]).toMatchObject({ alreadyDone: 2, adopted: 0 })
+    expect(assigned.sort()).toEqual(["x1", "x2"])
+  })
+
+  it("is not called for tasks created in this run", async () => {
+    const world = adoptWorld({ planTasks: { p1: [planTask("x1", "p1", "One")] } })
+    const { deps, assigned, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0]).toMatchObject({ adopted: 1, copied: 1 })
+    expect(calls.createTask).toBe(1)
+    expect(assigned).toEqual(["x1"])
+  })
+
+  it("is never called in a dry run", async () => {
+    const world = adoptWorld({ ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x1" } } })
+    const { deps, assigned } = build(world)
+    await runMigration(deps, { ...OPTIONS, apply: false })
+    expect(assigned).toEqual([])
+  })
+
+  it("reports a failing assignment against that task and carries on without creating anything", async () => {
+    const world = adoptWorld({ ensureAssigned: "ok", assignFailTaskIds: ["x1"] })
+    const { deps, assigned, calls, ledger } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0].failed).toEqual([{ title: "One", reason: "could not assign to you: assignment refused" }])
+    expect(assigned.sort()).toEqual(["x1", "x2"])
+    expect(calls.createTask).toBe(0)
+    expect(ledger.tasks).toEqual({ t1: "x1", t2: "x2" })
+    expect(hasFailures(report)).toBe(true)
+    expect(report.stopped).toBeUndefined()
+  })
+
+  it("a failing assignment on an already-done task is a failure too", async () => {
+    const world = adoptWorld({
+      ensureAssigned: "throws",
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x1", t2: "x2" } },
+    })
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0].failed.map((f) => f.title)).toEqual(["One", "Two"])
+    expect(report.lists[0].alreadyDone).toBe(2)
+    expect(calls.createTask).toBe(0)
+  })
+
+  it("behaves as before when ensureAssigned is not provided", async () => {
+    const { deps, calls } = build(adoptWorld({ ensureAssigned: undefined }))
+    const report = await runMigration(deps, OPTIONS)
+    expect(deps.ensureAssigned).toBeUndefined()
+    expect(report.lists[0]).toMatchObject({ adopted: 2, copied: 0, failed: [] })
+    expect(calls.createTask).toBe(0)
+  })
 })
