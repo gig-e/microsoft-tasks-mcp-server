@@ -33,13 +33,14 @@ import {
   registerTool,
   server,
   taskSource,
+  withheldHint,
   withheldTools,
 } from "./server-core.js"
 import { describeTaskSource } from "./task-source.js"
 import { tokenManager } from "./token-manager.js"
 
 // Re-exported so src/http-server.ts keeps importing them from here.
-export { accessMode, server, withheldTools }
+export { accessMode, server, taskSource, withheldTools }
 
 // Server tool to check authentication status
 registerTool(
@@ -56,9 +57,9 @@ Access mode: ${describeAccessMode(accessMode)}.
 Task source: ${describeTaskSource(taskSource)}`
     if (withheldTools.length > 0) {
       modeMessage += `
-Withheld by this mode (${withheldTools.length}): ${withheldTools.join(", ")}.`
+Withheld (${withheldTools.length}): ${withheldTools.join(", ")}.`
       modeMessage += `
-Set MSTODO_ACCESS_MODE=full in the MCP server config to enable them.`
+${withheldHint(withheldTools)}`
     }
 
     const problem = tokenManager.configurationProblem()
@@ -2590,6 +2591,7 @@ registerTool(
 export async function startServer(): Promise<void> {
   try {
     console.error(`Access mode: ${describeAccessMode(accessMode)}`)
+    console.error(`Task source: ${describeTaskSource(taskSource)}`)
     if (withheldTools.length > 0) {
       console.error(`Withheld ${withheldTools.length} tool(s): ${withheldTools.join(", ")}`)
     }

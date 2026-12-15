@@ -55,7 +55,7 @@ jobs:
         run: |
           ls -la dist/
           # One per tsdown.config.ts entry
-          for entry in todo-index cli create-mcp-config auth-server setup token-manager http-server seed-cloud-token local-proxy; do
+          for entry in todo-index cli create-mcp-config auth-server setup token-manager http-server seed-cloud-token local-proxy migrate-to-planner; do
             test -f "dist/$entry.js" || { echo "missing dist/$entry.js"; exit 1; }
           done
 

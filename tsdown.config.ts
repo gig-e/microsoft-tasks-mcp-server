@@ -16,6 +16,7 @@ export default defineConfig({
     "src/http-server.ts",
     "src/seed-cloud-token.ts",
     "src/local-proxy.ts",
+    "src/migrate-to-planner.ts",
   ],
   outDir: "dist",
   format: ["esm"],

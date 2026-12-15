@@ -100,3 +100,19 @@ describe("task source registration", () => {
     expect(exit).toHaveBeenCalledWith(1)
   })
 })
+
+describe("withheldHint", () => {
+  it("names the setting that withheld the tools", async () => {
+    vi.resetModules()
+    process.env = { ...savedEnv, MSTODO_ACCESS_MODE: "full" }
+    delete process.env.MSTODO_TASK_SOURCE
+    const { withheldHint } = await import("./server-core.js")
+    expect(withheldHint(["delete-task (destructive)"])).toMatch(/MSTODO_ACCESS_MODE=full/)
+    expect(withheldHint(["delete-task (destructive)"])).not.toMatch(/MSTODO_TASK_SOURCE/)
+    expect(withheldHint(["get-tasks (source: todo)"])).toMatch(/MSTODO_TASK_SOURCE=both/)
+    expect(withheldHint(["get-tasks (source: todo)"])).not.toMatch(/MSTODO_ACCESS_MODE/)
+    const both = withheldHint(["delete-task (destructive)", "get-tasks (source: todo)"])
+    expect(both).toMatch(/MSTODO_ACCESS_MODE=full/)
+    expect(both).toMatch(/MSTODO_TASK_SOURCE=both/)
+  })
+})

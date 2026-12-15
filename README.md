@@ -6,7 +6,7 @@ A Model Context Protocol (MCP) server that enables AI assistants like Claude and
 
 ## Features
 
-- **21 MCP Tools**: Complete task management functionality including lists, tasks, checklist items, cross-list search, and organization features
+- **33 MCP Tools**: Complete task management functionality including lists, tasks, checklist items, cross-list search, and organization features, plus twelve tools for Planner private plans
 - **Configurable Access Level**: Expose the server as read-only, read/write, or full control. See [Access Modes](#access-modes)
 - **Seamless Authentication**: Automatic token refresh with zero manual intervention
 - **OAuth 2.0 Authentication**: Secure authentication with automatic token refresh
@@ -374,6 +374,10 @@ mstodo                # Run the server via the global command (Option 2)
 pnpm run auth         # Run interactive PKCE sign-in (opens browser)
 pnpm run create-config # Generate mcp.json (no tokens embedded)
 
+# Moving from To Do to Planner (see "Moving from To Do to Planner")
+pnpm run migrate      # Dry run: report what would be copied
+pnpm run migrate -- --apply # Copy To Do lists into Planner private plans
+
 # Cloud Connector (see docs/CLOUD_CONNECTOR.md)
 pnpm run cloud-server     # Run the HTTP server (needs MSTODO_BEARER_TOKEN etc.)
 pnpm run seed-cloud-token # Re-encrypt the local token cache for upload to Key Vault
@@ -387,7 +391,7 @@ pnpm run typecheck    # TypeScript type checking
 
 ## MCP Tools
 
-The server provides 21 tools for comprehensive Microsoft To Do and Planner management. The
+The server provides 33 tools for comprehensive Microsoft To Do and Planner management. The
 badge after each tool is the [access mode](#access-modes) it requires: 🟢 `read`,
 🟡 `write`, 🔴 `full`.
 
@@ -450,12 +454,111 @@ the same `Tasks.Read`/`Tasks.ReadWrite` scopes already granted; no extra consent
 - **`get-planner-task-details`** 🟢 - Get the description and checklist for a specific Planner task
 - **`update-planner-task`** 🟡 - Update progress, title, priority, or dates on a Planner task (handles Planner's required ETag concurrency check automatically)
 
+### Planner Private Plans
+
+Microsoft is retiring the To Do apps on June 30, 2027. Work and school accounts move to
+Planner, where personal tasks live in private plans. These tools work with those plans and
+parallel the To Do tools above. They use Planner's beta "unified plans" API, with the same
+sign-in and scopes. `search-tasks` and `get-agenda` also cover private plans.
+
+- **`get-plans`** 🟢 - List your private plans with their open-task counts
+- **`create-plan`** 🟡 - Create a private plan
+- **`update-plan`** 🟡 - Rename a private plan
+- **`delete-plan`** 🔴 - Delete a private plan and its tasks
+- **`get-plan-tasks`** 🟢 - List the tasks in a plan
+- **`get-plan-task`** 🟢 - Get one task, with its notes and checklist
+- **`create-plan-task`** 🟡 - Add a task to a plan (dates, priority, notes, recurrence, checklist)
+- **`update-plan-task`** 🟡 - Change a task, including completing it
+- **`delete-plan-task`** 🔴 - Delete a task
+- **`create-plan-checklist-item`** 🟡 - Add a checklist item to a task
+- **`update-plan-checklist-item`** 🟡 - Rename or check off a checklist item
+- **`delete-plan-checklist-item`** 🔴 - Remove a checklist item
+
+## Moving from To Do to Planner
+
+### Choosing which tools are on: `MSTODO_TASK_SOURCE`
+
+| Value            | Effect                                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `both` (default) | Everything is registered. Search and agenda show To Do and Planner results, each labelled. After a migration a copied task appears twice until you switch. |
+| `planner`        | The To Do tools are not registered. Search and agenda read Planner only.                                                                                   |
+| `todo`           | The Planner plan tools are not registered. Search and agenda read To Do only.                                                                              |
+
+```json
+"env": { "MSTODO_TASK_SOURCE": "planner" }
+```
+
+Like `MSTODO_ACCESS_MODE`, an unrecognised value stops the server at startup. In `both`, if
+Planner cannot be read (a personal account, a tenant that has not moved), search and agenda
+still return the To Do results and say that Planner failed and why. `auth-status` shows the
+setting and which tools it withholds.
+
+### Copying your lists: `pnpm run migrate`
+
+1. Build and sign in as usual (`pnpm run build`, `pnpm run auth`).
+2. Dry run. This reads To Do and Planner, writes nothing, and prints what it would do:
+
+   ```bash
+   pnpm run migrate
+   ```
+
+3. Read the report, then copy:
+
+   ```bash
+   pnpm run migrate -- --apply
+   ```
+
+4. Check the plans in Planner. Use both sides as long as you like, then set
+   `MSTODO_TASK_SOURCE=planner`.
+
+Options: `--list <name>` (repeatable) limits it to named lists, `--include-completed` also
+copies completed tasks (as completed), `--include-empty` also creates plans for lists with
+nothing to copy. `--apply` is refused when `MSTODO_ACCESS_MODE=read`. The command only ever
+reads To Do. Writes go one at a time, and a failed task is reported and retried on the next
+run. The exit code is 1 if anything failed.
+
+Rules:
+
+- Each list becomes a private plan with the same name. A plan with that name is reused, and
+  two lists with the same name go into one plan; the report says so.
+- The default To Do list goes into the existing "Private tasks" plan.
+- Flagged Emails is skipped, and so are lists someone else shared with you.
+- Only open tasks are copied unless you pass `--include-completed`, and a list with no open
+  tasks gets no plan unless you pass `--include-empty`.
+- It is safe to run again. A ledger records what was copied, and a task not in the ledger is
+  matched against the plan by title and due day (repeating tasks by title alone) and adopted
+  instead of copied twice. If the ledger file cannot be read the command stops and names it.
+
+The ledger (`planner-migration-ledger.json`) and the report
+(`planner-migration-report-<date>-<time>.md`) are written to the per-user config directory
+next to the token cache, never into the repository, because the report holds your real list
+and task names. The command prints the report's full path.
+
+| To Do                          | Planner                           | Notes                                                                  |
+| ------------------------------ | --------------------------------- | ---------------------------------------------------------------------- |
+| title                          | task title                        |                                                                        |
+| body                           | notes                             | Sent as HTML; plain text is escaped and its line breaks kept           |
+| due date, start date           | due date, start date              | The calendar day is kept, never shifted by a time zone                 |
+| importance high / normal / low | priority important / medium / low |                                                                        |
+| status                         | in progress or not started        | Completed only with `--include-completed`                              |
+| completed task                 | completed task                    | Planner dates it as the migration day; the original date goes in notes |
+| steps                          | checklist                         | Checked state kept                                                     |
+| recurrence                     | recurrence                        |                                                                        |
+| reminder                       | not copied                        | The time is added as a line in notes and listed in the report          |
+| attachments                    | not copied                        | The task and its attachment names are listed in the report             |
+| categories                     | not copied                        | Listed in the report                                                   |
+| linked resources               | a line in notes                   |                                                                        |
+| My Day                         | not copied                        | To Do's API does not expose it                                         |
+
 ## Architecture
 
 ### Project Structure
 
 - **MCP Server** (`src/todo-index.ts`) - Core server implementing the MCP protocol
 - **Access Modes** (`src/access-mode.ts`) - Parses `MSTODO_ACCESS_MODE` and decides which tools get registered
+- **Task Source** (`src/task-source.ts`) - Parses `MSTODO_TASK_SOURCE` and decides whether To Do or Planner tools are registered
+- **Planner** (`src/planner-client.ts`, `src/planner-tools.ts`, `src/planner-mapping.ts`) - Private plan API client, the twelve plan tools, and pure mapping helpers
+- **Migration** (`src/migrate.ts`, `src/migrate-to-planner.ts`) - Copy logic and the `pnpm run migrate` command
 - **Cross-List Helpers** (`src/agenda.ts`) - Due-date bucketing, query matching, and the fan-out concurrency cap
 - **CLI Wrapper** (`src/cli.ts`) - Executable entry point
 - **Auth Flow** (`src/auth-server.ts`) - One-shot interactive PKCE sign-in via MSAL Node

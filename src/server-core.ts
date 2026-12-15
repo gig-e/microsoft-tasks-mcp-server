@@ -38,9 +38,25 @@ export const taskSource: TaskSource = ((): TaskSource => {
 export const withheldTools: string[] = []
 
 /**
+ * Which setting to change to get the withheld tools back. Entries are recorded as
+ * "name (access)" or "name (source: x)", so the text says which setting did the withholding.
+ */
+export function withheldHint(withheld: string[]): string {
+  const bySource = withheld.some((entry) => entry.includes("(source:"))
+  const byAccess = withheld.some((entry) => !entry.includes("(source:"))
+  const hints: string[] = []
+  if (byAccess)
+    hints.push("Set MSTODO_ACCESS_MODE=full in the MCP server config to enable those withheld by access mode.")
+  if (bySource)
+    hints.push("Set MSTODO_TASK_SOURCE=both in the MCP server config to enable those withheld by task source.")
+  return hints.join("\n")
+}
+
+/**
  * Register a tool only if the configured access mode and task source permit it. Withheld
- * tools never reach tools/list, so an assistant in read mode can't call them and be
- * refused — from its point of view they don't exist.
+ * tools never reach tools/list, so an assistant can't call them and be refused (whether
+ * the access mode or the task source withheld them): from its point of view they don't
+ * exist.
  */
 export function registerTool<Args extends ZodRawShape>(
   access: ToolAccess,

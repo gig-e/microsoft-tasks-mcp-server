@@ -12,7 +12,8 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 
 import { describeAccessMode } from "./access-mode.js"
-import { accessMode, server, withheldTools } from "./todo-index.js"
+import { describeTaskSource } from "./task-source.js"
+import { accessMode, server, taskSource, withheldTools } from "./todo-index.js"
 
 const PORT = Number(process.env.PORT) || 8080
 const BEARER_TOKEN = process.env.MSTODO_BEARER_TOKEN
@@ -78,6 +79,7 @@ async function getTransportForRequest(req: IncomingMessage): Promise<StreamableH
 
 async function main() {
   console.error(`Access mode: ${describeAccessMode(accessMode)}`)
+  console.error(`Task source: ${describeTaskSource(taskSource)}`)
   if (withheldTools.length > 0) {
     console.error(`Withheld ${withheldTools.length} tool(s): ${withheldTools.join(", ")}`)
   }

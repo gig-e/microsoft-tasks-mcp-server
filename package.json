@@ -23,6 +23,7 @@
     "cli": "node dist/cli.js",
     "auth": "node dist/auth-server.js",
     "setup": "node dist/setup.js",
+    "migrate": "node dist/migrate-to-planner.js",
     "create-config": "node dist/create-mcp-config.js",
     "cloud-server": "node dist/http-server.js",
     "seed-cloud-token": "node dist/seed-cloud-token.js",
