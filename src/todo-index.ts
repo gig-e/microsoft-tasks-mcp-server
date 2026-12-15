@@ -1,3 +1,5 @@
+import "./planner-tools.js"
+
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
 

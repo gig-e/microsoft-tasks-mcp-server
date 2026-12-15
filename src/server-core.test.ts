@@ -27,6 +27,22 @@ const ALL_TODO_INDEX_TOOLS = [
   "update-task-list",
 ]
 
+// The twelve tools planner-tools.ts registers; todo-index.ts imports it.
+const PLANNER_TOOLS = [
+  "create-plan",
+  "create-plan-checklist-item",
+  "create-plan-task",
+  "delete-plan",
+  "delete-plan-checklist-item",
+  "delete-plan-task",
+  "get-plan-task",
+  "get-plan-tasks",
+  "get-plans",
+  "update-plan",
+  "update-plan-checklist-item",
+  "update-plan-task",
+]
+
 const SOURCE_NEUTRAL = [
   "auth-status",
   "search-tasks",
@@ -60,7 +76,7 @@ afterEach(() => {
 describe("task source registration", () => {
   it("registers every existing tool under the default setting", async () => {
     const { registered, withheldTools } = await loadIndex({})
-    expect(registered).toEqual(ALL_TODO_INDEX_TOOLS)
+    expect(registered).toEqual([...ALL_TODO_INDEX_TOOLS, ...PLANNER_TOOLS].sort())
     expect(withheldTools).toEqual([])
   })
 
@@ -68,7 +84,7 @@ describe("task source registration", () => {
     const { registered, withheldTools } = await loadIndex({ MSTODO_TASK_SOURCE: "planner" })
     expect(withheldTools).toContain("get-tasks (source: todo)")
     expect(withheldTools.join(" ")).not.toContain("get-agenda")
-    expect([...registered].sort()).toEqual([...SOURCE_NEUTRAL].sort())
+    expect([...registered].sort()).toEqual([...SOURCE_NEUTRAL, ...PLANNER_TOOLS].sort())
   })
 
   it("keeps every tool when the source is todo", async () => {
