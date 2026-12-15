@@ -139,6 +139,11 @@ describe("run against a fake Graph", () => {
       if (method === "POST" && path === "/beta/planner/tasks_v2") return json({ id: `new-task-${++nextTask}` })
       const created = /\/beta\/planner\/tasks_v2\/(new-task-\d+)/.exec(path)
       if (created) return json({ id: created[1], planId: "plan-new", displayName: "Sample task" })
+      if (path.startsWith("/v1.0/planner/tasks/new-task-")) {
+        return method === "PATCH"
+          ? new Response(null, { status: 204 })
+          : json({ "@odata.etag": 'W/"v1"', assignments: {} })
+      }
       return json({ error: `unexpected ${method} ${path}` }, 404)
     }
     return { calls, fetchFake: fetchFake as typeof fetch }
@@ -175,13 +180,17 @@ describe("run against a fake Graph", () => {
     expect(readFileSync(join(dir, "planner-migration-report-20261215-090507.md"), "utf8")).toMatch(/Dry run/)
   })
 
-  it("--apply writes only to Planner, never to To Do, and records a ledger", async () => {
+  it("--apply writes only to Planner URLs, never to To Do, assigns the new tasks and records a ledger", async () => {
     const { code, calls, dir } = await drive(["--", "--apply"])
     expect(code).toBe(0)
     expect(calls.filter((c) => c.url.includes("/me/todo/")).every((c) => c.method === "GET")).toBe(true)
     const writes = calls.filter((c) => c.method !== "GET")
     expect(writes.length).toBeGreaterThan(0)
-    expect(writes.every((c) => c.url.includes("/beta/planner/"))).toBe(true)
+    expect(writes.every((c) => c.url.includes("/planner/") && !c.url.includes("/me/todo/"))).toBe(true)
+    expect(writes.filter((c) => c.method === "PATCH").map((c) => c.url)).toEqual([
+      "https://graph.microsoft.com/v1.0/planner/tasks/new-task-1",
+      "https://graph.microsoft.com/v1.0/planner/tasks/new-task-2",
+    ])
     expect(readdirSync(dir).sort()).toEqual([
       "planner-migration-ledger.json",
       "planner-migration-report-20261215-090507.md",

@@ -154,6 +154,12 @@ Everything works with the existing sign-in and scopes. Build as designed, with t
   `GET /beta/planner/tasks_v2?$filter=planId eq '{id}'` both work, and take `$select`,
   `$expand=checklist` and `$filter` on status.
 - A new-API task in a private plan is also readable through `/v1.0/planner/tasks/{id}`.
+- **Assignment (verified 2026-12-15).** A task with no assignee does not show in Planner's
+  My tasks or in `GET /beta/me/planner/tasks_v2`. The beta task type has no assignments
+  property, so assign on the v1.0 view: read `GET /v1.0/planner/tasks/{id}` for its ETag,
+  then `PATCH` it with `If-Match` and no 4.01 header and the body
+  `{ "assignments": { "<userId>": { "@odata.type": "#microsoft.graph.plannerAssignment", "orderHint": " !" } } }`
+  (204). Once assigned, the task shows in both.
 
 So all three checklist tools are built, recurrence is a real field in the migration and in
 the tools, and the linked-resources row stays a line in notes (not tested, none in use).
