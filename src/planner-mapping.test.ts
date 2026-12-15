@@ -119,7 +119,26 @@ describe("toPlannerSchedule", () => {
       daysOfWeek: ["friday"],
       firstDayOfWeek: "monday",
     })
-    expect(schedule.patternStartDateTime).toBe("2027-02-01T12:00:00Z")
+    expect(schedule.patternStartDateTime).toBe("2027-01-11T12:00:00Z")
+  })
+
+  it("starts the pattern at the due day, not the series start", () => {
+    const { schedule } = toPlannerSchedule(
+      {
+        pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 1 },
+        range: { type: "noEnd", startDate: "2024-11-01" },
+      },
+      "2027-01-01",
+    )
+    expect(schedule.patternStartDateTime).toBe("2027-01-01T12:00:00Z")
+  })
+
+  it("falls back to the range start with no due day", () => {
+    const { schedule } = toPlannerSchedule(
+      { pattern: { type: "daily", interval: 1 }, range: { type: "noEnd", startDate: "2024-11-01" } },
+      null,
+    )
+    expect(schedule.patternStartDateTime).toBe("2024-11-01T12:00:00Z")
   })
 
   it("keeps only allowed fields for other types", () => {

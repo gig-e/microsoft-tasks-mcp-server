@@ -103,7 +103,8 @@ export function toPlannerSchedule(
   dueDay: string | null,
 ): { schedule: PlannerSchedule; lost: string | null } {
   const { pattern, range } = recurrence
-  const start = range.startDate ?? dueDay
+  // Planner computes the next occurrence from this date, so it must be the task's current due day.
+  const start = dueDay ?? range.startDate
   if (!start) throw new Error("A repeating task needs a due date or a start date.")
   const source = pattern as Record<string, unknown>
   const allowed = PATTERN_FIELDS[pattern.type]?.allowed ?? []

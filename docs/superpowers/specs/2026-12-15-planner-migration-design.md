@@ -131,7 +131,9 @@ Everything works with the existing sign-in and scopes. Build as designed, with t
   `dueDateTime: null` clears it.
 - **Works on create and on update:** start date, priority, My Day
   (`personalView.isOnMyDay`), recurrence
-  (`recurrence.schedule` with `pattern` and `patternStartDateTime`), status.
+  (`recurrence.schedule` with `pattern` and `patternStartDateTime`), status. Planner computes
+  the next occurrence from `patternStartDateTime`, so it must be the task's current due day
+  (verified 2026-12-15).
 - **Completing** with `status: "completed"` sets `percentComplete` to 100 and stamps the
   completion time as now. A task can be created already completed. Completing a repeating
   task creates the next occurrence as a new task.
