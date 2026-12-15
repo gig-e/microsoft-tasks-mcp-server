@@ -1,8 +1,7 @@
-import { McpServer, type ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
-import { z, type ZodRawShape } from "zod"
+import { z } from "zod"
 
-import { type AccessMode, describeAccessMode, isToolAllowed, parseAccessMode, type ToolAccess } from "./access-mode.js"
+import { describeAccessMode } from "./access-mode.js"
 import {
   type AgendaBucket,
   type AgendaTask,
@@ -14,8 +13,7 @@ import {
   mapWithConcurrency,
   matchesQuery,
 } from "./agenda.js"
-import { type Collection, createGraphClient, describeGraphError, MS_GRAPH_BASE } from "./graph-client.js"
-import { packageVersion } from "./load-env.js"
+import { type Collection, describeGraphError, MS_GRAPH_BASE } from "./graph-client.js"
 import {
   formatRecurrence,
   type RecurrenceInput,
@@ -24,94 +22,22 @@ import {
   type StoredRecurrence,
   toGraphRecurrence,
 } from "./recurrence.js"
+import {
+  accessMode,
+  getAccessToken,
+  graph,
+  makeGraphRequest,
+  makeGraphRequestAll,
+  registerTool,
+  server,
+  taskSource,
+  withheldTools,
+} from "./server-core.js"
+import { describeTaskSource } from "./task-source.js"
 import { tokenManager } from "./token-manager.js"
 
-// Create server instance. Exported so src/http-server.ts can connect a second (HTTP)
-// transport to the same instance without duplicating tool registration.
-export const server = new McpServer({
-  name: "mstodo",
-  version: packageVersion(),
-})
-
-// A bad MSTODO_ACCESS_MODE is fatal by design — see access-mode.ts. Exit with just the
-// message rather than a stack trace, since MCP clients surface stderr to the user raw.
-export const accessMode: AccessMode = ((): AccessMode => {
-  try {
-    return parseAccessMode(process.env.MSTODO_ACCESS_MODE)
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
-    process.exit(1)
-  }
-})()
-
-export const withheldTools: string[] = []
-
-/**
- * Register a tool only if the configured access mode permits it. Withheld tools never
- * reach tools/list, so an assistant in read mode can't call them and be refused — from
- * its point of view they don't exist.
- */
-function registerTool<Args extends ZodRawShape>(
-  access: ToolAccess,
-  name: string,
-  description: string,
-  paramsSchema: Args,
-  cb: ToolCallback<Args>,
-): void {
-  if (!isToolAllowed(access, accessMode)) {
-    withheldTools.push(`${name} (${access})`)
-    return
-  }
-
-  server.tool(name, description, paramsSchema, cb)
-}
-
-const graph = createGraphClient({
-  renewToken: (rejected) => tokenManager.renewRejectedToken(rejected),
-})
-
-// One Graph request, or null with the failure logged. For tools that only say a call
-// failed; tools that should say why call graph.request and catch GraphRequestError.
-async function makeGraphRequest<T>(url: string, token: string, method = "GET", body?: unknown): Promise<T | null> {
-  try {
-    return await graph.request<T>(url, token, method, body)
-  } catch (error) {
-    console.error("Error making Graph API request:", describeGraphError(error))
-    return null
-  }
-}
-
-// Every item of a paged collection (following @odata.nextLink), or null with the failure
-// logged. A failed page fails the whole call rather than returning a truncated list.
-async function makeGraphRequestAll<T>(url: string, token: string, limit?: number): Promise<Collection<T> | null> {
-  try {
-    return await graph.requestAll<T>(url, token, limit)
-  } catch (error) {
-    console.error("Error making Graph API request:", describeGraphError(error))
-    return null
-  }
-}
-
-// Authentication helper using delegated flow with token manager
-async function getAccessToken(): Promise<string | null> {
-  try {
-    console.error("getAccessToken called")
-
-    // Use the token manager to get tokens (handles all sources and refresh)
-    const tokens = await tokenManager.getTokens()
-
-    if (tokens) {
-      console.error(`Successfully retrieved valid token`)
-      return tokens.accessToken
-    }
-
-    console.error("No valid tokens available")
-    return null
-  } catch (error) {
-    console.error("Error getting access token:", error)
-    return null
-  }
-}
+// Re-exported so src/http-server.ts keeps importing them from here.
+export { accessMode, server, withheldTools }
 
 // Server tool to check authentication status
 registerTool(
@@ -124,7 +50,8 @@ registerTool(
     // list, this is where they'll look to find out why.
     let modeMessage = `
 
-Access mode: ${describeAccessMode(accessMode)}.`
+Access mode: ${describeAccessMode(accessMode)}.
+Task source: ${describeTaskSource(taskSource)}`
     if (withheldTools.length > 0) {
       modeMessage += `
 Withheld by this mode (${withheldTools.length}): ${withheldTools.join(", ")}.`
@@ -165,6 +92,7 @@ Set MSTODO_ACCESS_MODE=full in the MCP server config to enable them.`
       ],
     }
   },
+  "any",
 )
 
 interface TaskList {
@@ -1865,6 +1793,7 @@ registerTool(
       return { content: [{ type: "text", text: `Error searching tasks: ${error}` }] }
     }
   },
+  "any",
 )
 
 const AGENDA_SECTIONS: Array<{ bucket: AgendaBucket; heading: string }> = [
@@ -1990,6 +1919,7 @@ registerTool(
       return { content: [{ type: "text", text: `Error building agenda: ${error}` }] }
     }
   },
+  "any",
 )
 
 // Microsoft Planner — powers the "Assigned to me" view in the To Do app, which draws
@@ -2079,6 +2009,7 @@ registerTool(
       }
     }
   },
+  "any",
 )
 
 registerTool(
@@ -2148,6 +2079,7 @@ registerTool(
       }
     }
   },
+  "any",
 )
 
 // Unlike the To Do API, Planner requires an If-Match ETag on every write to prevent
@@ -2287,6 +2219,7 @@ registerTool(
       }
     }
   },
+  "any",
 )
 
 // Bulk archive completed tasks
