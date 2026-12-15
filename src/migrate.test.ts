@@ -911,3 +911,28 @@ describe("final fix wave", () => {
     expect(calls.createTask).toBe(1)
   })
 })
+
+describe("follow-up fix", () => {
+  const recurrence = { pattern: { type: "daily", interval: 1 }, range: { type: "noEnd" as const } }
+
+  for (const order of ["before", "after"] as const) {
+    it(`a copy an open source already owns stays reserved (new task ${order} it)`, async () => {
+      const t1 = task("t1", "Water plants", { status: "completed", recurrence })
+      const t2 = task("t2", "Water plants", { recurrence })
+      const t3 = task("t3", "Water plants", { recurrence })
+      const world: World = {
+        lists: [list("l1", "Sample list")],
+        tasks: { l1: order === "before" ? [t1, t3, t2] : [t1, t2, t3] },
+        plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+        planTasks: { p1: [planTask("x", "p1", "Water plants")] },
+        ledger: { version: 1, lists: { l1: "p1" }, tasks: { t1: "x", t2: "x" } },
+      }
+      const { deps, calls, ledger } = build(world)
+      const report = await runMigration(deps, OPTIONS)
+      expect(calls.createTask).toBe(1)
+      expect(report.lists[0]).toMatchObject({ alreadyDone: 1, copied: 1, adopted: 0 })
+      expect(ledger.tasks.t2).toBe("x")
+      expect(ledger.tasks.t3).not.toBe("x")
+    })
+  }
+})

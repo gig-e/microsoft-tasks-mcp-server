@@ -376,10 +376,15 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
       // A ledger target whose source was completed in To Do is released for a repeating task
       // of the same title: To Do gives the next occurrence a new ID, so this is the same series.
       const released = new Set<string>()
+      const owned = new Set<string>()
       for (const t of all) {
         const target = ledger.tasks[t.id]
-        if (target !== undefined && t.status === "completed") released.add(target)
+        if (target === undefined) continue
+        if (t.status === "completed") released.add(target)
+        else owned.add(target)
       }
+      // A copy any open source still points at stays reserved, whatever the task order.
+      for (const target of owned) released.delete(target)
 
       for (const t of toCopy) {
         // What To Do holds that Planner cannot, named whatever happens to the task below.
