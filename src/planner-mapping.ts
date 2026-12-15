@@ -53,15 +53,23 @@ export function textToHtml(text: string): string {
 /** Planner notes HTML as plain text: block ends become newlines, tags dropped, entities decoded. */
 export function htmlToText(html: string): string {
   return html
+    .replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div)\s*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (m, n: string) => codePoint(Number(n), m))
+    .replace(/&#x([0-9a-f]+);/gi, (m, n: string) => codePoint(parseInt(n, 16), m))
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&")
     .trim()
+}
+
+function codePoint(n: number, fallback: string): string {
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : fallback
 }
 
 export type PriorityName = "urgent" | "important" | "medium" | "low"

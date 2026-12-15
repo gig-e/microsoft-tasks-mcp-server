@@ -52,6 +52,9 @@ interface World {
   attachments?: Record<string, string[]>
   failTitles?: string[]
   failPlan?: boolean
+  saveThrowsAt?: number // 1-based call number of saveLedger that throws
+  failListTasks?: string[] // list ids whose To Do tasks cannot be read
+  failPlanTasks?: boolean
   ledger?: Ledger
 }
 
@@ -62,7 +65,10 @@ function build(world: World) {
   let n = 0
   const deps: MigrationDeps = {
     listTodoLists: async () => world.lists,
-    listTodoTasks: async (id) => world.tasks[id] ?? [],
+    listTodoTasks: async (id) => {
+      if (world.failListTasks?.includes(id)) throw new Error("cannot read list")
+      return world.tasks[id] ?? []
+    },
     listAttachmentNames: async (_l, t) => {
       calls.listAttachmentNames++
       return world.attachments?.[t] ?? []
@@ -78,6 +84,7 @@ function build(world: World) {
     },
     listPlanTasks: async (planId) => {
       calls.listPlanTasks++
+      if (world.failPlanTasks) throw new Error("cannot read plan")
       return [...(world.planTasks[planId] ?? [])]
     },
     createTask: async (planId, input) => {
@@ -105,6 +112,7 @@ function build(world: World) {
     ledger,
     saveLedger: () => {
       calls.saveLedger++
+      if (world.saveThrowsAt === calls.saveLedger) throw new Error("disk full")
     },
   }
   return { deps, calls, created, ledger }
@@ -633,5 +641,180 @@ describe("formatReport", () => {
     expect(text).toContain("Gone")
     expect(text).not.toMatch(/list-id-123|task-id-456|new-plan|new-task/)
     expect(formatReport({ ...report, applied: false }, new Date("2026-12-15T10:00:00Z"))).toContain("Dry run")
+  })
+})
+
+describe("fix round 1", () => {
+  const STOP = /The ledger could not be saved \(disk full\); stopped\./
+
+  it("a failed ledger save after a create keeps the task as copied, stops, and returns the report", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: { l1: [task("t1", "One"), task("t2", "Two")] },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: {} },
+      saveThrowsAt: 1,
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(1)
+    expect(report.lists[0]).toMatchObject({ copied: 1, failed: [] })
+    expect(report.stopped).toMatch(STOP)
+    expect(hasFailures(report)).toBe(true)
+    expect(formatReport(report, new Date())).toMatch(STOP)
+  })
+
+  it("a failed ledger save after an adoption stops and returns the report", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: { l1: [task("t1", "One"), task("t2", "Two")] },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "One"), planTask("y", "p1", "Two")] },
+      ledger: { version: 1, lists: { l1: "p1" }, tasks: {} },
+      saveThrowsAt: 1,
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0]).toMatchObject({ adopted: 1 })
+    expect(calls.saveLedger).toBe(1)
+    expect(report.stopped).toMatch(STOP)
+  })
+
+  it("a failed ledger save for a list stops before any task is created", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list"), list("l2", "Other")],
+      tasks: { l1: [task("t1", "One")], l2: [task("t2", "Two")] },
+      plans: [],
+      planTasks: {},
+      saveThrowsAt: 1,
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(0)
+    expect(report.lists).toHaveLength(1)
+    expect(report.stopped).toMatch(STOP)
+  })
+
+  it("lists losses for created, adopted and already-done tasks, and names adopted ones", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: {
+        l1: [
+          task("t1", "Made", { categories: ["Red"] }),
+          task("t2", "Matched", { categories: ["Blue"] }),
+          task("t3", "Done", { hasAttachments: true }),
+        ],
+      },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "Matched"), planTask("z", "p1", "Done")] },
+      ledger: { version: 1, lists: {}, tasks: { t3: "z" } },
+      attachments: { t3: ["a.pdf"] },
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0]).toMatchObject({ copied: 1, adopted: 1, alreadyDone: 1 })
+    expect(report.lists[0].lost).toEqual([
+      { title: "Made", items: ["categories: Red"] },
+      { title: "Matched", items: ["categories: Blue"] },
+      { title: "Done", items: ["attachments: a.pdf"] },
+    ])
+    expect(report.lists[0].notes).toContain(
+      '"Matched" matched an existing Planner task (same title and due date); it was not changed',
+    )
+    expect(calls.listAttachmentNames).toBe(1)
+  })
+
+  it("a list whose To Do tasks cannot be read fails alone and the run goes on", async () => {
+    const world: World = {
+      lists: [list("l1", "Broken"), list("l2", "Fine")],
+      tasks: { l2: [task("t2", "Two")] },
+      plans: [],
+      planTasks: {},
+      failListTasks: ["l1"],
+    }
+    const { deps } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0].list).toBe("Broken")
+    expect(report.lists[0].failed[0].reason).toBe("cannot read list")
+    expect(report.lists[1]).toMatchObject({ list: "Fine", copied: 1 })
+    expect(hasFailures(report)).toBe(true)
+  })
+
+  it("a plan whose tasks cannot be read fails that list's tasks and the run goes on", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: { l1: [task("t1", "One")] },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [] },
+      failPlanTasks: true,
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(0)
+    expect(report.lists[0].failed).toEqual([{ title: "One", reason: "cannot read plan" }])
+  })
+
+  it("does not read the tasks of a plan it has just created", async () => {
+    const world: World = {
+      lists: [list("l1", "Fresh"), list("l2", "Fresh")],
+      tasks: { l1: [task("t1", "One")], l2: [task("t2", "Two")] },
+      plans: [],
+      planTasks: {},
+    }
+    const { deps, calls } = build(world)
+    await runMigration(deps, OPTIONS)
+    expect(calls.listPlanTasks).toBe(0)
+  })
+
+  it("notes when tasks go into a plan that existed before, found by name only", async () => {
+    const world: World = {
+      lists: [list("l1", "Old"), list("l2", "Mapped"), list("l3", "New")],
+      tasks: { l1: [task("a", "A")], l2: [task("b", "B")], l3: [task("c", "C")] },
+      plans: [
+        { id: "p1", displayName: "Old", etag: "e" },
+        { id: "p2", displayName: "Mapped", etag: "e" },
+      ],
+      planTasks: { p1: [], p2: [] },
+      ledger: { version: 1, lists: { l2: "p2" }, tasks: {} },
+    }
+    const { deps } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(report.lists[0].notes).toContain('added to the existing plan "Old"')
+    expect(report.lists[1].notes).not.toContain('added to the existing plan "Mapped"')
+    expect(report.lists[2].notes.join()).not.toContain("existing plan")
+  })
+
+  it("dates the heading with the local day of now", () => {
+    const now = new Date(2026, 11, 15, 23, 30)
+    expect(formatReport({ applied: false, lists: [], skipped: [] }, now)).toContain("2026-12-15")
+  })
+
+  it("adopts on the wall-clock day, with no shift for a zone west of UTC", async () => {
+    const world: World = {
+      lists: [list("l1", "Sample list")],
+      tasks: {
+        l1: [
+          task("t1", "One", {
+            dueDateTime: { dateTime: "2027-01-10T00:00:00.0000000", timeZone: "Pacific Standard Time" },
+          }),
+        ],
+      },
+      plans: [{ id: "p1", displayName: "Sample list", etag: "e" }],
+      planTasks: { p1: [planTask("x", "p1", "One", "2027-01-10")] },
+    }
+    const { deps, calls } = build(world)
+    const report = await runMigration(deps, OPTIONS)
+    expect(calls.createTask).toBe(0)
+    expect(report.lists[0].adopted).toBe(1)
+  })
+
+  it("maps a full html body from To Do to clean notes", () => {
+    const body = {
+      content:
+        "<html><head><style>P {margin:0}</style></head><body><p>Line one&nbsp;here</p><p>Line two</p></body></html>",
+      contentType: "html",
+    }
+    expect(mapTask(task("t1", "T", { body }), []).input.notesHtml).toBe("Line one here<br>Line two")
   })
 })

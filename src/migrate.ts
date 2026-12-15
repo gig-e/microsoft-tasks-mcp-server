@@ -232,7 +232,11 @@ export interface MigrationReport {
   applied: boolean
   lists: ListReport[]
   skipped: { name: string; reason: string }[]
+  /** Set when the run stopped early; the lists above are what was done before that. */
+  stopped?: string
 }
+
+class LedgerSaveError extends Error {}
 
 const VIRTUAL_PREFIX = "would-create:"
 
@@ -247,6 +251,7 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
   // Plans known so far: the existing private plans, then any made (or, in a dry run, that
   // would be made) earlier in this run.
   const plans: PrivatePlan[] = [...(await deps.listPrivatePlans())]
+  const preexisting = new Set(plans.map((p) => p.id))
   const planTasks = new Map<string, PlanTask[]>()
   // Planner tasks already matched or created: not available for another adoption. Every
   // ledger target counts, so a task cannot adopt a copy the ledger gives to another.
@@ -262,110 +267,167 @@ export async function runMigration(deps: MigrationDeps, options: MigrationOption
     return tasks
   }
 
-  for (const source of selected) {
-    const all = await deps.listTodoTasks(source.id)
-    const toCopy = all.filter((t) => options.includeCompleted || t.status !== "completed")
-    if (toCopy.length === 0 && !options.includeEmpty) {
-      report.skipped.push({ name: source.displayName, reason: options.includeCompleted ? "empty" : "no open tasks" })
-      continue
-    }
-
-    const targetName = source.wellknownListName === "defaultList" ? "Private tasks" : source.displayName
-    const lower = targetName.trim().toLowerCase()
-    const ledgerPlanId = ledger.lists[source.id]
-    let plan =
-      plans.find((p) => ledgerPlanId !== undefined && p.id === ledgerPlanId) ??
-      plans.find((p) => p.displayName.trim().toLowerCase() === lower)
-    let planAction: ListReport["planAction"] = apply ? "reused" : "would reuse"
-    let planError: string | null = null
-    if (!plan) {
-      if (apply) {
-        try {
-          plan = await deps.createPlan(targetName)
-          planAction = "created"
-        } catch (error) {
-          planError = describeGraphError(error)
-        }
-      } else {
-        plan = { id: `${VIRTUAL_PREFIX}${lower}`, displayName: targetName, etag: "" }
-        planAction = "would create"
-      }
-      if (plan) plans.push(plan)
-    }
-
-    const listReport: ListReport = {
-      list: source.displayName,
-      plan: plan?.displayName ?? targetName,
-      planAction,
-      copied: 0,
-      adopted: 0,
-      alreadyDone: 0,
-      failed: [],
-      lost: [],
-      notes: [],
-    }
-    report.lists.push(listReport)
-    if (source.isShared === true) listReport.notes.push("other members of this list will not have access to the plan")
-
-    if (!plan) {
-      for (const t of toCopy) listReport.failed.push({ title: t.title, reason: planError ?? "plan was not created" })
-      continue
-    }
-
-    const siblings = listsInPlan.get(plan.id) ?? []
-    for (const other of siblings) {
-      listReport.notes.push(`merged into the same plan as "${other.list}"`)
-      other.notes.push(`merged into the same plan as "${source.displayName}"`)
-    }
-    listsInPlan.set(plan.id, [...siblings, listReport])
-
-    if (apply && ledger.lists[source.id] !== plan.id) {
-      ledger.lists[source.id] = plan.id
+  // A ledger that cannot be saved means the next rerun would not know what this one did,
+  // so the run stops rather than go on creating tasks it cannot record.
+  const save = () => {
+    try {
       deps.saveLedger(ledger)
+    } catch (error) {
+      throw new LedgerSaveError(describeGraphError(error))
     }
+  }
 
-    const existing = await tasksOf(plan)
-    for (const t of toCopy) {
-      const target = ledger.tasks[t.id]
-      const mapped = target === undefined ? undefined : existing.find((p) => p.id === target)
-      if (mapped) {
-        taken.add(mapped.id)
-        listReport.alreadyDone++
+  try {
+    for (const source of selected) {
+      const targetName = source.wellknownListName === "defaultList" ? "Private tasks" : source.displayName
+      let all: TodoTask[]
+      try {
+        all = await deps.listTodoTasks(source.id)
+      } catch (error) {
+        report.lists.push({
+          list: source.displayName,
+          plan: targetName,
+          planAction: apply ? "reused" : "would reuse",
+          copied: 0,
+          adopted: 0,
+          alreadyDone: 0,
+          failed: [{ title: "(reading the list)", reason: describeGraphError(error) }],
+          lost: [],
+          notes: ["its tasks could not be read, so nothing was copied from it"],
+        })
+        continue
+      }
+      const toCopy = all.filter((t) => options.includeCompleted || t.status !== "completed")
+      if (toCopy.length === 0 && !options.includeEmpty) {
+        report.skipped.push({ name: source.displayName, reason: options.includeCompleted ? "empty" : "no open tasks" })
         continue
       }
 
-      const match = findExisting(
-        t,
-        existing.filter((p) => !taken.has(p.id)),
-      )
-      if (match) {
-        taken.add(match.id)
+      const lower = targetName.trim().toLowerCase()
+      const ledgerPlanId = ledger.lists[source.id]
+      const viaLedger = plans.find((p) => ledgerPlanId !== undefined && p.id === ledgerPlanId)
+      let plan = viaLedger ?? plans.find((p) => p.displayName.trim().toLowerCase() === lower)
+      let planAction: ListReport["planAction"] = apply ? "reused" : "would reuse"
+      let planError: string | null = null
+      let freshlyCreated = false
+      if (!plan) {
         if (apply) {
-          ledger.tasks[t.id] = match.id
-          deps.saveLedger(ledger)
+          try {
+            plan = await deps.createPlan(targetName)
+            planAction = "created"
+            freshlyCreated = true
+          } catch (error) {
+            planError = describeGraphError(error)
+          }
+        } else {
+          plan = { id: `${VIRTUAL_PREFIX}${lower}`, displayName: targetName, etag: "" }
+          planAction = "would create"
         }
-        listReport.adopted++
+        if (plan) {
+          plans.push(plan)
+          if (freshlyCreated) planTasks.set(plan.id, [])
+        }
+      }
+
+      const listReport: ListReport = {
+        list: source.displayName,
+        plan: plan?.displayName ?? targetName,
+        planAction,
+        copied: 0,
+        adopted: 0,
+        alreadyDone: 0,
+        failed: [],
+        lost: [],
+        notes: [],
+      }
+      report.lists.push(listReport)
+      if (source.isShared === true) listReport.notes.push("other members of this list will not have access to the plan")
+
+      if (!plan) {
+        for (const t of toCopy) listReport.failed.push({ title: t.title, reason: planError ?? "plan was not created" })
+        continue
+      }
+      if (!viaLedger && preexisting.has(plan.id))
+        listReport.notes.push(`added to the existing plan "${plan.displayName}"`)
+
+      const siblings = listsInPlan.get(plan.id) ?? []
+      for (const other of siblings) {
+        listReport.notes.push(`merged into the same plan as "${other.list}"`)
+        other.notes.push(`merged into the same plan as "${source.displayName}"`)
+      }
+      listsInPlan.set(plan.id, [...siblings, listReport])
+
+      if (apply && ledger.lists[source.id] !== plan.id) {
+        ledger.lists[source.id] = plan.id
+        save()
+      }
+
+      let existing: PlanTask[]
+      try {
+        existing = await tasksOf(plan)
+      } catch (error) {
+        const reason = describeGraphError(error)
+        for (const t of toCopy) listReport.failed.push({ title: t.title, reason })
         continue
       }
 
-      const names = t.hasAttachments ? await deps.listAttachmentNames(source.id, t.id) : []
-      const { input, lost } = mapTask(t, names)
-      if (apply) {
-        try {
-          const made = await deps.createTask(plan.id, input)
+      for (const t of toCopy) {
+        // What To Do holds that Planner cannot, named whatever happens to the task below.
+        const names = t.hasAttachments ? await deps.listAttachmentNames(source.id, t.id) : []
+        const { input, lost } = mapTask(t, names)
+        const noteLost = () => {
+          if (lost.length > 0) listReport.lost.push({ title: t.title, items: lost })
+        }
+
+        const target = ledger.tasks[t.id]
+        const mapped = target === undefined ? undefined : existing.find((p) => p.id === target)
+        if (mapped) {
+          taken.add(mapped.id)
+          listReport.alreadyDone++
+          noteLost()
+          continue
+        }
+
+        const match = findExisting(
+          t,
+          existing.filter((p) => !taken.has(p.id)),
+        )
+        if (match) {
+          taken.add(match.id)
+          listReport.adopted++
+          listReport.notes.push(
+            `"${t.title}" matched an existing Planner task (same title and due date); it was not changed`,
+          )
+          noteLost()
+          if (apply) {
+            ledger.tasks[t.id] = match.id
+            save()
+          }
+          continue
+        }
+
+        let made: PlanTask | undefined
+        if (apply) {
+          try {
+            made = await deps.createTask(plan.id, input)
+          } catch (error) {
+            listReport.failed.push({ title: t.title, reason: describeGraphError(error) })
+            continue
+          }
           existing.push(made)
           taken.add(made.id)
           ledger.tasks[t.id] = made.id
-          deps.saveLedger(ledger)
-        } catch (error) {
-          listReport.failed.push({ title: t.title, reason: describeGraphError(error) })
-          continue
         }
+        listReport.copied++
+        if (target !== undefined)
+          listReport.notes.push(`"${t.title}" was copied again because its earlier copy is gone`)
+        noteLost()
+        if (apply) save()
       }
-      listReport.copied++
-      if (target !== undefined) listReport.notes.push(`"${t.title}" was copied again because its earlier copy is gone`)
-      if (lost.length > 0) listReport.lost.push({ title: t.title, items: lost })
     }
+  } catch (error) {
+    if (!(error instanceof LedgerSaveError)) throw error
+    report.stopped = `The ledger could not be saved (${error.message}); stopped. Tasks already created are listed above; a rerun will match them by title and due date.`
   }
   return report
 }
@@ -374,10 +436,14 @@ const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ")
 
 export function formatReport(report: MigrationReport, now: Date): string {
   const out: string[] = []
-  out.push(
-    `# To Do to Planner migration, ${now.toISOString().slice(0, 10)} (${report.applied ? "Applied" : "Dry run"})`,
-  )
+  const pad = (n: number) => String(n).padStart(2, "0")
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  out.push(`# To Do to Planner migration, ${day} (${report.applied ? "Applied" : "Dry run"})`)
   out.push("")
+  if (report.stopped) {
+    out.push(`**STOPPED: ${report.stopped}**`)
+    out.push("")
+  }
   if (report.lists.length > 0) {
     out.push("| List | Plan | Plan action | Copied | Adopted | Already done | Failed |")
     out.push("| --- | --- | --- | ---: | ---: | ---: | ---: |")
@@ -421,5 +487,5 @@ export function formatReport(report: MigrationReport, now: Date): string {
 }
 
 export function hasFailures(report: MigrationReport): boolean {
-  return report.lists.some((l) => l.failed.length > 0)
+  return report.stopped !== undefined || report.lists.some((l) => l.failed.length > 0)
 }

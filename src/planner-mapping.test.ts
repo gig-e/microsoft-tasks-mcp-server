@@ -42,6 +42,14 @@ describe("text and html", () => {
     expect(htmlToText("<div>x</div>&quot;q&quot; &#39;s&#39;")).toBe("x\n\"q\" 's'")
   })
 
+  it("drops head, style and script, and decodes nbsp and numeric entities", () => {
+    expect(
+      htmlToText(
+        "<html><head><title>t</title><style>P {margin:0}</style></head><body><script>x()</script><p>a&nbsp;b &#39;c&#39; &#x27;d&#x27; &amp;lt;</p></body></html>",
+      ),
+    ).toBe("a b 'c' 'd' &lt;")
+  })
+
   it("round-trips plain text", () => {
     expect(htmlToText(textToHtml("x <y> & z\nw"))).toBe("x <y> & z\nw")
   })
