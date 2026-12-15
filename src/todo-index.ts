@@ -1,5 +1,3 @@
-import "./planner-tools.js"
-
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
 
@@ -15,7 +13,9 @@ import {
   mapWithConcurrency,
   matchesQuery,
 } from "./agenda.js"
+import { collectPlannerTasks, formatCrossListTask, formatPlannerWarning, nothingMatched } from "./cross-source.js"
 import { type Collection, describeGraphError, MS_GRAPH_BASE } from "./graph-client.js"
+import { plannerClient } from "./planner-tools.js"
 import {
   formatRecurrence,
   type RecurrenceInput,
@@ -1677,17 +1677,47 @@ async function collectTasksAcrossLists(token: string, listSelectors?: string[]):
   return { tasks, lists, failedLists }
 }
 
-/** One task as three lines: title, context, and the IDs a follow-up tool call needs. */
-function formatCrossListTask(task: AgendaTask, options: { showDue?: boolean } = {}): string {
-  const marker = task.status === "completed" ? "✓" : "○"
-  const details = [`list: ${task.listName}`]
+interface CrossSourceResult {
+  tasks: AgendaTask[]
+  /** How many To Do lists and Planner plans matched the selectors. */
+  sourceCount: number
+  nothingMatched: boolean
+  failedLists: string[]
+  plannerWarning: string
+}
 
-  const dueDay = dueDayKey(task.dueDateTime)
-  if (options.showDue && dueDay) details.push(`due: ${dueDay}`)
-  if (task.importance && task.importance !== "normal") details.push(`importance: ${task.importance}`)
-  if (task.categories && task.categories.length > 0) details.push(`categories: ${task.categories.join(", ")}`)
+/** Fan out over To Do and/or Planner per MSTODO_TASK_SOURCE. A string is the tool's error. */
+async function collectAcrossSources(token: string, selectors?: string[]): Promise<CrossSourceResult | string> {
+  const todo = taskSource === "planner" ? null : await collectTasksAcrossLists(token, selectors)
+  if (taskSource !== "planner" && !todo) return "Failed to retrieve task lists"
 
-  return `${marker} ${task.title}\n    ${details.join(" · ")}\n    id: ${task.id}\n    listId: ${task.listId}`
+  const planner = taskSource === "todo" ? null : await collectPlannerTasks(plannerClient, token, selectors)
+  if (taskSource === "planner" && planner?.failed && planner.planNames.length === 0) {
+    return `Failed to read Planner: ${planner.failed}`
+  }
+
+  const todoCount = todo?.lists.length ?? 0
+  const planCount = planner?.planNames.length ?? 0
+
+  return {
+    tasks: [...(todo?.tasks ?? []), ...(planner?.tasks ?? [])],
+    sourceCount: todoCount + planCount,
+    nothingMatched: nothingMatched(todoCount, planCount),
+    failedLists: todo?.failedLists ?? [],
+    plannerWarning: planner ? formatPlannerWarning(planner, taskSource) : "",
+  }
+}
+
+function noListsMatched(selectors: string[] | undefined, warning: string) {
+  const hint = taskSource === "planner" ? "get-plans" : "get-task-lists"
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: `No lists matched ${JSON.stringify(selectors)}. Run ${hint} to see what is available.${warning}`,
+      },
+    ],
+  }
 }
 
 function formatFailedLists(failedLists: string[]): string {
@@ -1698,7 +1728,7 @@ function formatFailedLists(failedLists: string[]): string {
 registerTool(
   "read",
   "search-tasks",
-  "Search tasks by text across every Microsoft Todo list at once, or a chosen subset. Use this when you know roughly what a task is called but not which list holds it — get-tasks requires a listId, this does not. Matches the title and categories (and optionally the description) case-insensitively; every whitespace-separated term must appear, in any order.",
+  "Search tasks by text across every Microsoft Todo list and Planner private plan at once, or a chosen subset. Use this when you know roughly what a task is called but not which list holds it — get-tasks requires a listId, this does not. Matches the title and categories (and optionally the description) case-insensitively; every whitespace-separated term must appear, in any order.",
   {
     query: z
       .string()
@@ -1706,7 +1736,9 @@ registerTool(
     listIds: z
       .array(z.string())
       .optional()
-      .describe("Restrict the search to these lists — either list IDs or exact list names. Default: all lists"),
+      .describe(
+        "Restrict the search to these lists or Planner private plans — either IDs or exact names. Default: all lists and plans",
+      ),
     searchBody: z.boolean().optional().default(false).describe("Also search task descriptions (default: false)"),
     includeCompleted: z.boolean().optional().default(false).describe("Include completed tasks (default: false)"),
     importance: z.enum(["low", "normal", "high"]).optional().describe("Only return tasks with this importance"),
@@ -1721,21 +1753,12 @@ registerTool(
         return { content: [{ type: "text", text: "Failed to authenticate with Microsoft API" }] }
       }
 
-      const collected = await collectTasksAcrossLists(token, listIds)
-      if (!collected) {
-        return { content: [{ type: "text", text: "Failed to retrieve task lists" }] }
+      const collected = await collectAcrossSources(token, listIds)
+      if (typeof collected === "string") {
+        return { content: [{ type: "text", text: collected }] }
       }
 
-      if (collected.lists.length === 0) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `No lists matched ${JSON.stringify(listIds)}. Run get-task-lists to see the available lists.`,
-            },
-          ],
-        }
-      }
+      if (collected.nothingMatched) return noListsMatched(listIds, collected.plannerWarning)
 
       // Day keys are YYYY-MM-DD, so plain string comparison orders them correctly.
       const before = dueBefore?.slice(0, 10)
@@ -1759,7 +1782,7 @@ registerTool(
         .sort(compareTasksByDue)
 
       const shown = matches.slice(0, limit)
-      const scope = listIds?.length ? `${collected.lists.length} selected list(s)` : `${collected.lists.length} lists`
+      const scope = listIds?.length ? `${collected.sourceCount} selected list(s)` : `${collected.sourceCount} lists`
 
       if (shown.length === 0) {
         return {
@@ -1768,7 +1791,7 @@ registerTool(
               type: "text",
               text: `No tasks matching "${query}" in ${scope}.${
                 includeCompleted ? "" : " Completed tasks were excluded — set includeCompleted to include them."
-              }${formatFailedLists(collected.failedLists)}`,
+              }${formatFailedLists(collected.failedLists) + collected.plannerWarning}`,
             },
           ],
         }
@@ -1785,9 +1808,12 @@ registerTool(
             type: "text",
             text:
               `Found ${matches.length} task(s) matching "${query}" in ${scope}:\n\n` +
-              shown.map((task) => formatCrossListTask(task, { showDue: true })).join("\n\n") +
+              shown
+                .map((task) => formatCrossListTask(task, { showDue: true, labelSource: taskSource === "both" }))
+                .join("\n\n") +
               truncation +
-              formatFailedLists(collected.failedLists),
+              formatFailedLists(collected.failedLists) +
+              collected.plannerWarning,
           },
         ],
       }
@@ -1809,7 +1835,7 @@ const AGENDA_SECTIONS: Array<{ bucket: AgendaBucket; heading: string }> = [
 registerTool(
   "read",
   "get-agenda",
-  "Roll up everything due across all Microsoft Todo lists into overdue / today / tomorrow / upcoming sections. Answers 'what's on my plate?' in one call, without needing a listId or one get-tasks call per list. Overdue tasks are always included regardless of how far back they go.",
+  "Roll up everything due across all Microsoft Todo lists and Planner private plans into overdue / today / tomorrow / upcoming sections. Answers 'what's on my plate?' in one call, without needing a listId or one get-tasks call per list. Overdue tasks are always included regardless of how far back they go.",
   {
     days: z
       .number()
@@ -1821,7 +1847,9 @@ registerTool(
     listIds: z
       .array(z.string())
       .optional()
-      .describe("Restrict to these lists — either list IDs or exact list names. Default: all lists"),
+      .describe(
+        "Restrict to these lists or Planner private plans — either IDs or exact names. Default: all lists and plans",
+      ),
     includeNoDueDate: z
       .boolean()
       .optional()
@@ -1854,21 +1882,12 @@ registerTool(
         return { content: [{ type: "text", text: "Failed to authenticate with Microsoft API" }] }
       }
 
-      const collected = await collectTasksAcrossLists(token, listIds)
-      if (!collected) {
-        return { content: [{ type: "text", text: "Failed to retrieve task lists" }] }
+      const collected = await collectAcrossSources(token, listIds)
+      if (typeof collected === "string") {
+        return { content: [{ type: "text", text: collected }] }
       }
 
-      if (collected.lists.length === 0) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `No lists matched ${JSON.stringify(listIds)}. Run get-task-lists to see the available lists.`,
-            },
-          ],
-        }
-      }
+      if (collected.nothingMatched) return noListsMatched(listIds, collected.plannerWarning)
 
       const todayKey = dayKeyInZone(new Date(), zone)
       const buckets = new Map<AgendaBucket, AgendaTask[]>()
@@ -1886,13 +1905,15 @@ registerTool(
       }
 
       const zoneLabel = zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-      const header = `Agenda for ${todayKey} (${zoneLabel}) — ${collected.lists.length} list(s), next ${days} day(s)`
+      const header = `Agenda for ${todayKey} (${zoneLabel}) — ${collected.sourceCount} list(s), next ${days} day(s)`
 
       const sections = AGENDA_SECTIONS.flatMap(({ bucket, heading }) => {
         const tasks = buckets.get(bucket)
         if (!tasks || tasks.length === 0) return []
 
-        const body = tasks.sort(compareTasksByDue).map((task) => formatCrossListTask(task, { showDue: true }))
+        const body = tasks
+          .sort(compareTasksByDue)
+          .map((task) => formatCrossListTask(task, { showDue: true, labelSource: taskSource === "both" }))
         return [`${heading} (${tasks.length})\n\n${body.join("\n\n")}`]
       })
 
@@ -1901,7 +1922,7 @@ registerTool(
           content: [
             {
               type: "text",
-              text: `${header}\n\nNothing due. 🎉${formatFailedLists(collected.failedLists)}`,
+              text: `${header}\n\nNothing due. 🎉${formatFailedLists(collected.failedLists) + collected.plannerWarning}`,
             },
           ],
         }
@@ -1913,7 +1934,11 @@ registerTool(
         content: [
           {
             type: "text",
-            text: `${header}\n${total} task(s)\n\n` + sections.join("\n\n") + formatFailedLists(collected.failedLists),
+            text:
+              `${header}\n${total} task(s)\n\n` +
+              sections.join("\n\n") +
+              formatFailedLists(collected.failedLists) +
+              collected.plannerWarning,
           },
         ],
       }
