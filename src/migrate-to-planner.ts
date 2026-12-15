@@ -44,6 +44,9 @@ export function parseArgs(argv: string[]): MigrationOptions | { help: true } | {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     switch (arg) {
+      case "--":
+        // pnpm forwards the literal `--` in `pnpm run migrate -- --apply`.
+        break
       case "--help":
         return { help: true }
       case "--apply":
@@ -78,10 +81,19 @@ export function refusalReason(options: MigrationOptions, env: NodeJS.ProcessEnv)
 
 function stamp(now: Date): string {
   const p = (n: number) => String(n).padStart(2, "0")
-  return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}`
+  return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
 }
 
-export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+/** What `run` needs from outside, so a test can supply a fake fetch, token and config directory. */
+export interface RunIo {
+  fetch?: typeof fetch
+  getToken(): Promise<string | null>
+  renewToken(rejected: string): Promise<string | null>
+  configDir(): string
+  now?: () => Date
+}
+
+export async function run(argv: string[], env: NodeJS.ProcessEnv, io: RunIo): Promise<number> {
   const parsed = parseArgs(argv)
   if ("help" in parsed) {
     console.log(USAGE)
@@ -105,12 +117,12 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
     return 1
   }
 
-  // The token manager refreshes as needed, so ask it for a token on every call: a long
-  // run outlives a single token.
+  // Ask for a token on every call: a long run outlives a single token, and the token
+  // manager refreshes as needed.
   const token = async (): Promise<string> => {
-    const tokens = await tokenManager.getTokens()
-    if (!tokens) throw new Error("Not signed in. Run: pnpm run auth")
-    return tokens.accessToken
+    const value = await io.getToken()
+    if (!value) throw new Error("Not signed in. Run: pnpm run auth")
+    return value
   }
   try {
     await token()
@@ -119,9 +131,9 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
     return 1
   }
 
-  const graph = createGraphClient({ renewToken: (rejected) => tokenManager.renewRejectedToken(rejected) })
+  const graph = createGraphClient({ renewToken: io.renewToken, fetch: io.fetch })
   const planner = createPlannerClient(graph)
-  const configDir = getConfigDir()
+  const configDir = io.configDir()
   const ledgerPath = join(configDir, "planner-migration-ledger.json")
 
   let ledger
@@ -174,20 +186,35 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   try {
     report = await runMigration(deps, options)
   } catch (error) {
-    console.error(`Migration stopped: ${describeGraphError(error)}`)
+    console.error(`Migration stopped before a report could be made: ${describeGraphError(error)}`)
+    if (options.apply) console.error(`Anything already copied is in the ledger: ${ledgerPath}`)
     return 1
   }
 
-  const now = new Date()
+  const now = (io.now ?? (() => new Date()))()
   const text = formatReport(report, now)
-  const reportPath = join(configDir, `planner-migration-report-${stamp(now)}.md`)
-  writeFileSync(reportPath, text + "\n", "utf8")
-
   console.log(text)
   if (!options.apply) console.log("Dry run only. Nothing was changed. Run again with --apply to copy.")
-  console.log(`Report saved to: ${reportPath}`)
+
+  let code = hasFailures(report) ? 1 : 0
+  const reportPath = join(configDir, `planner-migration-report-${stamp(now)}.md`)
+  try {
+    writeFileSync(reportPath, text + "\n", "utf8")
+    console.log(`Report saved to: ${reportPath}`)
+  } catch (error) {
+    console.error(`Could not save the report to ${reportPath}: ${describeGraphError(error)}`)
+    code = 1
+  }
   if (options.apply) console.log(`Ledger: ${ledgerPath}`)
-  return hasFailures(report) ? 1 : 0
+  return code
+}
+
+export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  return run(argv, env, {
+    getToken: async () => (await tokenManager.getTokens())?.accessToken ?? null,
+    renewToken: (rejected) => tokenManager.renewRejectedToken(rejected),
+    configDir: getConfigDir,
+  })
 }
 
 // Not an import.meta.url guard: tsdown splits shared code into chunks, so it is unreliable.

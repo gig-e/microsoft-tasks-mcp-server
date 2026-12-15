@@ -102,7 +102,7 @@ This is a Model Context Protocol (MCP) server that enables AI assistants to inte
 ### Key Architectural Patterns
 
 - **Access-mode gating**: tools are registered through `registerTool(access, ...)` in
-  `todo-index.ts`, which drops any tool the configured mode disallows. Withheld tools never
+  `server-core.ts`, which drops any tool the configured mode disallows. Withheld tools never
   appear in `tools/list`. Gating at registration, not at call time, is deliberate.
   **Every new tool must be classified** `read` | `write` | `destructive`; "destructive"
   means it can delete user data, including indirectly (`archive-completed-tasks` deletes
