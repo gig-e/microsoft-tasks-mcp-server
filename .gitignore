@@ -25,7 +25,7 @@ coverage/
 
 # Tokens / encrypted session cache (contains sensitive authentication data).
 # The encrypted cache normally lives outside the repo entirely (per-user app data dir,
-# see src/msal-client.ts) — these are defensive in case MSTODO_TOKEN_FILE is ever
+# see src/msal-client.ts) — these are defensive in case MSTASKS_TOKEN_FILE is ever
 # pointed at a path inside the repo.
 tokens.json
 token-cache.bin

@@ -4,9 +4,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
 import machineIdModule from "node-machine-id"
 import { dirname } from "path"
 
+import { readSetting } from "./settings.js"
+
 const { machineIdSync } = machineIdModule
 
-// Bumping this salt invalidates every previously-encrypted cache file on next auth.
+// Persisted identifier: the old project name is part of the key derivation, so it must never
+// change with a rename. Bumping this salt invalidates every previously-encrypted cache file on next auth.
 const KEY_SALT = "microsoft-todo-mcp-server:token-store:v1"
 const ALGORITHM = "aes-256-gcm"
 const IV_LENGTH = 12
@@ -21,10 +24,11 @@ function deriveKey(keyMaterial: string): Buffer {
  * ciphertext only decrypts on the machine that wrote it — copying the file elsewhere, e.g.
  * via OneDrive sync, yields unusable bytes instead of portable credentials). Server mode
  * (Azure Container Apps) has no single "machine" to bind to, so it uses a fixed secret from
- * MSTODO_ENCRYPTION_KEY instead — set only when running as the HTTP/cloud server.
+ * MSTASKS_ENCRYPTION_KEY (older name: MSTODO_ENCRYPTION_KEY) instead, set only when running
+ * as the HTTP/cloud server.
  */
 export function resolveKeyMaterial(): string {
-  return process.env.MSTODO_ENCRYPTION_KEY || machineIdSync()
+  return readSetting("ENCRYPTION_KEY") || machineIdSync()
 }
 
 export function encrypt(plaintext: string, keyMaterial: string): Buffer {

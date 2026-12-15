@@ -24,6 +24,7 @@ import {
 } from "./migrate.js"
 import { getConfigDir } from "./msal-client.js"
 import { createPlannerClient } from "./planner-client.js"
+import { readSetting } from "./settings.js"
 import { tokenManager } from "./token-manager.js"
 
 const USAGE = `Copy Microsoft To Do lists into Planner private plans.
@@ -73,8 +74,8 @@ export function parseArgs(argv: string[]): MigrationOptions | { help: true } | {
 }
 
 export function refusalReason(options: MigrationOptions, env: NodeJS.ProcessEnv): string | null {
-  if (options.apply && parseAccessMode(env.MSTODO_ACCESS_MODE) === "read") {
-    return "MSTODO_ACCESS_MODE is read, so this install may not write. Run without --apply for a dry run."
+  if (options.apply && parseAccessMode(readSetting("ACCESS_MODE", env)) === "read") {
+    return "MSTASKS_ACCESS_MODE is read, so this install may not write. Run without --apply for a dry run."
   }
   return null
 }

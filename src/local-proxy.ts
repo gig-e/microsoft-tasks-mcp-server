@@ -10,15 +10,17 @@
 // single responses back into plain JSON lines for the stdio side.
 import { createInterface } from "node:readline"
 
+import { readSetting } from "./settings.js"
+
 const REMOTE_URL = process.argv[2]
-const BEARER_TOKEN = process.env.MSTODO_AUTH_TOKEN
+const BEARER_TOKEN = readSetting("AUTH_TOKEN")
 
 if (!REMOTE_URL) {
   console.error("Usage: local-proxy.js <remote-url>")
   process.exit(1)
 }
 if (!BEARER_TOKEN) {
-  console.error("MSTODO_AUTH_TOKEN is required.")
+  console.error("MSTASKS_AUTH_TOKEN is required.")
   process.exit(1)
 }
 

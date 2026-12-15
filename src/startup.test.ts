@@ -38,7 +38,7 @@ describe("homeOr", () => {
 describe("token cache location", () => {
   it("resolving the path does not create its folder", () => {
     const folder = join(scratch, "not-yet")
-    process.env.MSTODO_TOKEN_FILE = join(folder, "token-cache.bin")
+    process.env.MSTASKS_TOKEN_FILE = join(folder, "token-cache.bin")
 
     expect(getCacheFilePath()).toBe(join(folder, "token-cache.bin"))
     expect(existsSync(folder)).toBe(false)

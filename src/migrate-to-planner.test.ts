@@ -40,7 +40,7 @@ describe("parseArgs", () => {
 describe("refusalReason", () => {
   it("refuses --apply in read mode only", () => {
     expect(refusalReason({ ...base, apply: true }, { MSTODO_ACCESS_MODE: "read" })).toMatch(/may not write/)
-    expect(refusalReason(base, { MSTODO_ACCESS_MODE: "read" })).toBeNull()
+    expect(refusalReason(base, { MSTASKS_ACCESS_MODE: "read" })).toBeNull()
     expect(refusalReason({ ...base, apply: true }, {})).toBeNull()
     expect(refusalReason({ ...base, apply: true }, { MSTODO_ACCESS_MODE: "write" })).toBeNull()
   })

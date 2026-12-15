@@ -12,15 +12,16 @@ import machineIdModule from "node-machine-id"
 
 import { decryptWithAnyKey, encrypt } from "./crypto-store.js"
 import { getCacheFilePath } from "./msal-client.js"
+import { readSetting } from "./settings.js"
 
 const { machineIdSync } = machineIdModule
 
 const OUTPUT_FILE = ".cloud-token-cache.bin"
 
 function main() {
-  const serverKey = process.env.MSTODO_ENCRYPTION_KEY
+  const serverKey = readSetting("ENCRYPTION_KEY")
   if (!serverKey) {
-    console.error("MSTODO_ENCRYPTION_KEY is required. It's the key the cloud deployment will decrypt with.")
+    console.error("MSTASKS_ENCRYPTION_KEY is required. It's the key the cloud deployment will decrypt with.")
     process.exit(1)
   }
 
@@ -30,13 +31,13 @@ function main() {
     process.exit(1)
   }
 
-  // The local server encrypts with MSTODO_ENCRYPTION_KEY when it's set (resolveKeyMaterial in
+  // The local server encrypts with MSTASKS_ENCRYPTION_KEY when it's set (resolveKeyMaterial in
   // crypto-store.ts) and with the machine id otherwise. Which one was in effect when the cache
   // was written isn't recorded, so try both rather than assuming the machine id.
   const plaintext = decryptWithAnyKey(readFileSync(localCachePath), [machineIdSync(), serverKey])
   if (plaintext === null) {
     console.error(
-      `Could not decrypt ${localCachePath} with this machine's key or MSTODO_ENCRYPTION_KEY. ` +
+      `Could not decrypt ${localCachePath} with this machine's key or MSTASKS_ENCRYPTION_KEY. ` +
         "Run 'pnpm run auth' to sign in again, then retry.",
     )
     process.exit(1)

@@ -1,8 +1,14 @@
-# Microsoft To Do MCP
+# Microsoft Tasks MCP Server
 
-[![CI](https://github.com/gig-e/microsoft-todo-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/gig-e/microsoft-todo-mcp-server/actions/workflows/ci.yml)
+[![CI](https://github.com/gig-e/microsoft-tasks-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/gig-e/microsoft-tasks-mcp-server/actions/workflows/ci.yml)
 
-A Model Context Protocol (MCP) server that enables AI assistants like Claude and Cursor to interact with Microsoft To Do via the Microsoft Graph API. This service provides comprehensive task management capabilities through a secure OAuth 2.0 authentication flow.
+A Model Context Protocol (MCP) server that enables AI assistants like Claude and Cursor to interact with Microsoft To Do and Microsoft Planner private plans via the Microsoft Graph API. This service provides comprehensive task management capabilities through a secure OAuth 2.0 authentication flow.
+
+> **Renamed from microsoft-todo-mcp-server.** Nothing you have installed needs to change. The
+> old `MSTODO_*` settings are still read (the new `MSTASKS_*` name wins if both are set), the
+> `mstodo` and `mstodo-*` commands still work, and the per-user config folder is still named
+> `microsoft-todo-mcp`, so your sign-in and token cache carry over. Use the `MSTASKS_*` names
+> and `mstasks-*` commands for anything new.
 
 ## Features
 
@@ -33,8 +39,8 @@ install this server. Install it from a clone instead.
 ### Option 1: Clone and Run Locally (Recommended)
 
 ```bash
-git clone https://github.com/gig-e/microsoft-todo-mcp-server.git
-cd microsoft-todo-mcp-server
+git clone https://github.com/gig-e/microsoft-tasks-mcp-server.git
+cd microsoft-tasks-mcp-server
 pnpm install
 pnpm run build
 pnpm run setup   # credentials, sign-in, access mode, Claude Desktop config
@@ -42,10 +48,10 @@ pnpm run setup   # credentials, sign-in, access mode, Claude Desktop config
 
 ### Option 2: Global Commands From Your Clone
 
-To get the `mstodo-*` commands on your PATH, install the clone globally after building it:
+To get the `mstasks-*` commands on your PATH, install the clone globally after building it:
 
 ```bash
-cd microsoft-todo-mcp-server
+cd microsoft-tasks-mcp-server
 npm install -g .
 ```
 
@@ -54,13 +60,16 @@ update it in place.
 
 This provides these commands:
 
-- `microsoft-todo-mcp-server` - Full package name
-- `mstodo` - Short alias for the MCP server
-- `mstodo-setup` - Interactive setup: credentials, sign-in, access mode, client config
-- `mstodo-auth` - One-shot interactive sign-in on its own
-- `mstodo-config` - Configuration helper tool
+- `microsoft-tasks-mcp-server` - Full package name
+- `mstasks` - Short alias for the MCP server
+- `mstasks-setup` - Interactive setup: credentials, sign-in, access mode, client config
+- `mstasks-auth` - One-shot interactive sign-in on its own
+- `mstasks-config` - Configuration helper tool
 
-With a global install there is no repo to `cd` into, so `mstodo-setup` writes `.env` to the
+The earlier names (`microsoft-todo-mcp-server`, `mstodo`, `mstodo-setup`, `mstodo-auth`,
+`mstodo-config`) are installed too and run the same programs.
+
+With a global install there is no repo to `cd` into, so `mstasks-setup` writes `.env` to the
 per-user config directory (`%APPDATA%\microsoft-todo-mcp\.env` /
 `~/.config/microsoft-todo-mcp/.env`), which survives reinstalls. In a git
 checkout it writes to the repo root instead. Both locations are read at startup, and real
@@ -204,7 +213,7 @@ TENANT_ID=00000000-0000-0000-0000-000000000000
 ### Access Modes
 
 Authentication grants this server your full `Tasks.ReadWrite` scope, so by default an
-assistant can delete lists and tasks as easily as it can read them. `MSTODO_ACCESS_MODE`
+assistant can delete lists and tasks as easily as it can read them. `MSTASKS_ACCESS_MODE`
 narrows the tool surface:
 
 | Mode    | Tools | What the assistant can do                                                    |
@@ -220,8 +229,8 @@ Set it in the MCP server config alongside the command:
   "mcpServers": {
     "microsoftTodo": {
       "command": "node",
-      "args": ["/path/to/microsoft-todo-mcp-server/dist/cli.js"],
-      "env": { "MSTODO_ACCESS_MODE": "write" }
+      "args": ["/path/to/microsoft-tasks-mcp-server/dist/cli.js"],
+      "env": { "MSTASKS_ACCESS_MODE": "write" }
     }
   }
 }
@@ -235,7 +244,7 @@ Notes:
 
 - Unset means `full`, so upgrading an existing install doesn't silently lose tools.
 - An unrecognised value is fatal at startup rather than falling back: a typo like
-  `MSTODO_ACCESS_MODE=raed` must not quietly grant full control.
+  `MSTASKS_ACCESS_MODE=raed` must not quietly grant full control.
 - `archive-completed-tasks` counts as destructive: it deletes from the source list after
   copying, so it needs `full` even though it's framed as a move.
 - Aliases are accepted: `read-only` → `read`, `read-write`/`update` → `write`, `all` → `full`.
@@ -258,7 +267,7 @@ undecryptable bytes, not a portable credential. Refresh happens silently and aut
 there's nothing to configure. You can override the cache file location:
 
 ```bash
-export MSTODO_TOKEN_FILE=/path/to/custom/token-cache.bin
+export MSTASKS_TOKEN_FILE=/path/to/custom/token-cache.bin
 ```
 
 Because credentials aren't portable between machines, run `pnpm run auth` once on each
@@ -271,9 +280,9 @@ As an opt-in alternative to the local install, the same tool set can run as a si
 deployment on Azure Container Apps, reachable from any machine over Streamable HTTP:
 
 - `dist/http-server.js` serves MCP at `/mcp` behind a static bearer token
-  (`MSTODO_BEARER_TOKEN`), with an unauthenticated `GET /health` for platform probes.
-- The encrypted token cache lives in a Key Vault secret (`MSTODO_TOKEN_STORE=key-vault`),
-  encrypted with a fixed `MSTODO_ENCRYPTION_KEY` instead of the machine ID.
+  (`MSTASKS_BEARER_TOKEN`), with an unauthenticated `GET /health` for platform probes.
+- The encrypted token cache lives in a Key Vault secret (`MSTASKS_TOKEN_STORE=key-vault`),
+  encrypted with a fixed `MSTASKS_ENCRYPTION_KEY` instead of the machine ID.
 - You sign in locally once, then `pnpm run seed-cloud-token` re-encrypts that cache for
   upload. The server refreshes tokens silently and writes them back to Key Vault.
 - Claude Code connects directly over HTTP. Claude Desktop connects through
@@ -293,7 +302,7 @@ environment variables, client configuration, and limitations.
 pnpm run auth
 
 # Installed globally
-mstodo-auth
+mstasks-auth
 ```
 
 This opens a browser window for Microsoft authentication and stores your session in the
@@ -301,7 +310,7 @@ encrypted per-machine token cache described above. It's one-shot: it exits once 
 signed in, and binds no port of its own (MSAL's loopback callback listens on 127.0.0.1
 only). Run it once on every machine, since the cache can't be copied between them.
 
-`mstodo-setup` runs this step for you as part of the guided flow, so use one or the other.
+`mstasks-setup` runs this step for you as part of the guided flow, so use one or the other.
 
 #### Step 2: Create MCP Configuration
 
@@ -310,15 +319,15 @@ only). Run it once on every machine, since the cache can't be copied between the
 pnpm run create-config
 
 # Or use the global helper (if installed globally)
-mstodo-config
+mstasks-config
 
 # Optionally pick an output path and access mode (see Access Modes above)
-mstodo-config ./mcp.json write
+mstasks-config ./mcp.json write
 ```
 
 This creates an `mcp.json` file. No tokens are embedded in it; the server reads its own
 encrypted per-machine token store automatically, so `pnpm run auth` must be run once on
-each machine you deploy this to. `mstodo-setup` asks for the access mode interactively.
+each machine you deploy this to. `mstasks-setup` asks for the access mode interactively.
 
 #### Step 3: Configure Your AI Assistant
 
@@ -335,21 +344,21 @@ Add to your configuration file:
   "mcpServers": {
     "microsoftTodo": {
       "command": "node",
-      "args": ["/path/to/microsoft-todo-mcp-server/dist/cli.js"],
-      "env": { "MSTODO_ACCESS_MODE": "full" }
+      "args": ["/path/to/microsoft-tasks-mcp-server/dist/cli.js"],
+      "env": { "MSTASKS_ACCESS_MODE": "full" }
     }
   }
 }
 ```
 
 Use the absolute path to `dist/cli.js` in your clone (on Windows, for example
-`"C:\\dev\\microsoft-todo-mcp-server\\dist\\cli.js"`). `pnpm run setup` and
+`"C:\\dev\\microsoft-tasks-mcp-server\\dist\\cli.js"`). `pnpm run setup` and
 `pnpm run create-config` write this entry for you with the right paths, using the full
 path to the Node that ran them. Don't use `npx microsoft-todo-mcp-server` here: it would
 fetch upstream's npm package instead of this build.
 
 No tokens go in this config. Run `pnpm run auth` once on this machine first. Change
-`MSTODO_ACCESS_MODE` to `read` or `write` to narrow what the assistant can do.
+`MSTASKS_ACCESS_MODE` to `read` or `write` to narrow what the assistant can do.
 
 **For Cursor:**
 
@@ -368,7 +377,7 @@ pnpm run dev          # Build and run CLI in one command
 # Running the Server
 pnpm start            # Run MCP server directly
 pnpm run cli          # Run MCP server via CLI wrapper
-mstodo                # Run the server via the global command (Option 2)
+mstasks                # Run the server via the global command (Option 2)
 
 # Authentication & Configuration
 pnpm run auth         # Run interactive PKCE sign-in (opens browser)
@@ -379,7 +388,7 @@ pnpm run migrate      # Dry run: report what would be copied
 pnpm run migrate -- --apply # Copy To Do lists into Planner private plans
 
 # Cloud Connector (see docs/CLOUD_CONNECTOR.md)
-pnpm run cloud-server     # Run the HTTP server (needs MSTODO_BEARER_TOKEN etc.)
+pnpm run cloud-server     # Run the HTTP server (needs MSTASKS_BEARER_TOKEN etc.)
 pnpm run seed-cloud-token # Re-encrypt the local token cache for upload to Key Vault
 
 # Code Quality
@@ -429,7 +438,7 @@ mistaken for "nothing there".
   - Filters: `importance`, `dueBefore`/`dueAfter`, `includeCompleted`, `limit`
 - **`get-agenda`** 🟢 - Roll everything due into overdue / today / tomorrow / upcoming sections
   - `days` sets how far ahead to look (default 7); overdue is never windowed out
-  - `timeZone` (IANA name) decides which day is "today", defaulting to `MSTODO_TIMEZONE` then the server's local zone
+  - `timeZone` (IANA name) decides which day is "today", defaulting to `MSTASKS_TIMEZONE` then the server's local zone
   - Due dates are read as the calendar day To Do stored, not converted from the instant, so a task due Aug 5 doesn't show as Aug 4 in a negative-offset zone
 
 ### Checklist Items (Subtasks)
@@ -476,7 +485,7 @@ sign-in and scopes. `search-tasks` and `get-agenda` also cover private plans.
 
 ## Moving from To Do to Planner
 
-### Choosing which tools are on: `MSTODO_TASK_SOURCE`
+### Choosing which tools are on: `MSTASKS_TASK_SOURCE`
 
 | Value            | Effect                                                                                                                                                     |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -485,10 +494,10 @@ sign-in and scopes. `search-tasks` and `get-agenda` also cover private plans.
 | `todo`           | The Planner plan tools are not registered. Search and agenda read To Do only.                                                                              |
 
 ```json
-"env": { "MSTODO_TASK_SOURCE": "planner" }
+"env": { "MSTASKS_TASK_SOURCE": "planner" }
 ```
 
-Like `MSTODO_ACCESS_MODE`, an unrecognised value stops the server at startup. In `both`, if
+Like `MSTASKS_ACCESS_MODE`, an unrecognised value stops the server at startup. In `both`, if
 Planner cannot be read (a personal account, a tenant that has not moved), search and agenda
 still return the To Do results and say that Planner failed and why. `auth-status` shows the
 setting and which tools it withholds.
@@ -509,11 +518,11 @@ setting and which tools it withholds.
    ```
 
 4. Check the plans in Planner. Use both sides as long as you like, then set
-   `MSTODO_TASK_SOURCE=planner`.
+   `MSTASKS_TASK_SOURCE=planner`.
 
 Options: `--list <name>` (repeatable) limits it to named lists, `--include-completed` also
 copies completed tasks (as completed), `--include-empty` also creates plans for lists with
-nothing to copy. `--apply` is refused when `MSTODO_ACCESS_MODE=read`. The command reads its
+nothing to copy. `--apply` is refused when `MSTASKS_ACCESS_MODE=read`. The command reads its
 settings from the shell environment or the `.env` file, not from the MCP client's config. The command only ever
 reads To Do. Writes go one at a time, and a failed task is reported and retried on the next
 run. The exit code is 1 if anything failed.
@@ -556,8 +565,8 @@ and task names. The command prints the report's full path.
 ### Project Structure
 
 - **MCP Server** (`src/todo-index.ts`) - Core server implementing the MCP protocol
-- **Access Modes** (`src/access-mode.ts`) - Parses `MSTODO_ACCESS_MODE` and decides which tools get registered
-- **Task Source** (`src/task-source.ts`) - Parses `MSTODO_TASK_SOURCE` and decides whether To Do or Planner tools are registered
+- **Access Modes** (`src/access-mode.ts`) - Parses `MSTASKS_ACCESS_MODE` and decides which tools get registered
+- **Task Source** (`src/task-source.ts`) - Parses `MSTASKS_TASK_SOURCE` and decides whether To Do or Planner tools are registered
 - **Planner** (`src/planner-client.ts`, `src/planner-tools.ts`, `src/planner-mapping.ts`) - Private plan API client, the twelve plan tools, and pure mapping helpers
 - **Migration** (`src/migrate.ts`, `src/migrate-to-planner.ts`) - Copy logic and the `pnpm run migrate` command
 - **Cross-List Helpers** (`src/agenda.ts`) - Due-date bucketing, query matching, and the fan-out concurrency cap
@@ -641,7 +650,7 @@ with `cat`/`jq`. Use the `auth-status` MCP tool, or re-run `pnpm run auth` if in
 
 ```bash
 # The server logs to stderr for debugging
-mstodo 2> debug.log
+mstasks 2> debug.log
 ```
 
 ## Contributing
@@ -659,10 +668,10 @@ MIT License - See [LICENSE](LICENSE) file for details
 
 ## Acknowledgments
 
-- Fork of [jordanburke/microsoft-todo-mcp-server](https://github.com/jordanburke/microsoft-todo-mcp-server), itself a fork of [@jhirono/todomcp](https://github.com/jhirono/todomcp)
+- Fork of [jordanburke/microsoft-todo-mcp-server](https://github.com/jordanburke/microsoft-todo-mcp-server) (the upstream project keeps its own name), itself a fork of [@jhirono/todomcp](https://github.com/jhirono/todomcp)
 - Built on the [Model Context Protocol SDK](https://github.com/modelcontextprotocol/sdk)
 - Uses [Microsoft Graph API](https://developer.microsoft.com/en-us/graph)
 
 ## Support
 
-- [Repository](https://github.com/gig-e/microsoft-todo-mcp-server)
+- [Repository](https://github.com/gig-e/microsoft-tasks-mcp-server)

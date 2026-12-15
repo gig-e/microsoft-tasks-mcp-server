@@ -17,7 +17,7 @@ try {
   accessMode = parseAccessMode(process.argv[3] ?? DEFAULT_ACCESS_MODE)
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
-  console.error("Usage: mstodo-config [output-path] [read|write|full]")
+  console.error("Usage: mstasks-config [output-path] [read|write|full]")
   process.exit(1)
 }
 
@@ -32,7 +32,7 @@ const mcpConfig = {
       command: process.execPath,
       args: [cliPath],
       env: {
-        MSTODO_ACCESS_MODE: accessMode,
+        MSTASKS_ACCESS_MODE: accessMode,
       },
     },
   },
