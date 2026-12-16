@@ -1,6 +1,6 @@
 {
   "name": "microsoft-tasks-mcp-server",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "MCP server for Claude and Cursor covering Microsoft To Do and Planner private plans. Fork of @jhirono/todomcp",
   "main": "dist/todo-index.js",
   "dependencies": {
