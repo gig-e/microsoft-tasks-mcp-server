@@ -9,13 +9,18 @@ import { readFileSync } from "fs"
 import { dirname, join } from "path"
 import { fileURLToPath } from "url"
 
-import { getConfigDirPath } from "./msal-client.js"
+import { getConfigDirPath, moveLegacyConfigDir } from "./msal-client.js"
 
 /** The installed package root — one level up from the built file's own directory. */
 export const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..")
 
 /** `.env` beside the source, i.e. the repo root in a git checkout. */
 export const packageEnvPath = join(packageRoot, ".env")
+
+// Before anything reads the per-user folder: give it its new name if it still has the old
+// one. Every entry point imports this file, so this is the one place that covers them all.
+// Not under vitest, where importing a module must not rename a developer's real folder.
+if (!process.env.VITEST) moveLegacyConfigDir()
 
 /**
  * `.env` in the per-user config directory that already holds the token cache. This is the
