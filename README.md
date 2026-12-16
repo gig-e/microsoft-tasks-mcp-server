@@ -6,8 +6,9 @@ A Model Context Protocol (MCP) server that enables AI assistants like Claude and
 
 > **Renamed from microsoft-todo-mcp-server.** Nothing you have installed needs to change. The
 > old `MSTODO_*` settings are still read (the new `MSTASKS_*` name wins if both are set), the
-> `mstodo` and `mstodo-*` commands still work, and the per-user config folder is still named
-> `microsoft-todo-mcp`, so your sign-in and token cache carry over. Use the `MSTASKS_*` names
+> `mstodo` and `mstodo-*` commands still work, and the per-user config folder is renamed from
+> `microsoft-todo-mcp` to `microsoft-tasks-mcp` on the next start, with your sign-in and
+> token cache in it. If that move cannot be made, the old folder keeps being used. Use the `MSTASKS_*` names
 > and `mstasks-*` commands for anything new.
 
 ## Features
@@ -70,8 +71,8 @@ The earlier names (`microsoft-todo-mcp-server`, `mstodo`, `mstodo-setup`, `mstod
 `mstodo-config`) are installed too and run the same programs.
 
 With a global install there is no repo to `cd` into, so `mstasks-setup` writes `.env` to the
-per-user config directory (`%APPDATA%\microsoft-todo-mcp\.env` /
-`~/.config/microsoft-todo-mcp/.env`), which survives reinstalls. In a git
+per-user config directory (`%APPDATA%\microsoft-tasks-mcp\.env` /
+`~/.config/microsoft-tasks-mcp/.env`), which survives reinstalls. In a git
 checkout it writes to the repo root instead. Both locations are read at startup, and real
 environment variables (such as the `env` block in your MCP client config) win over both.
 
@@ -258,8 +259,8 @@ Authentication tokens are never written into this project directory (which matte
 synced by OneDrive, Dropbox, etc.). Instead, the MSAL token cache is stored **encrypted at
 rest** in a per-user, per-machine location:
 
-- **Windows**: `%APPDATA%\microsoft-todo-mcp\token-cache.bin`
-- **macOS/Linux**: `~/.config/microsoft-todo-mcp/token-cache.bin`
+- **Windows**: `%APPDATA%\microsoft-tasks-mcp\token-cache.bin`
+- **macOS/Linux**: `~/.config/microsoft-tasks-mcp/token-cache.bin`
 
 The encryption key is derived from a machine identifier, so the file is only usable on the
 machine that created it. Copying it to another machine (e.g. via cloud sync) yields

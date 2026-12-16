@@ -117,7 +117,7 @@ This is a Model Context Protocol (MCP) server that enables AI assistants to inte
 - **Due dates are calendar days, not instants**: To Do stores a due date as midnight in the
   payload's own `timeZone`, so `dueDayKey()` reads the date off the wall clock instead of
   converting. Converting would shift the day for any negative UTC offset.
-- **Token Management**: MSAL's token cache is persisted encrypted at rest, outside the project directory, in a per-user app-data location (`%APPDATA%\microsoft-todo-mcp` / `~/.config/microsoft-todo-mcp`); automatic silent refresh via `acquireTokenSilent`
+- **Token Management**: MSAL's token cache is persisted encrypted at rest, outside the project directory, in a per-user app-data location (`%APPDATA%\microsoft-tasks-mcp` / `~/.config/microsoft-tasks-mcp`); automatic silent refresh via `acquireTokenSilent`
 - **Machine-bound encryption**: the cache decryption key is derived from a machine identifier, so the ciphertext is not portable to another machine (relevant since this directory may be cloud-synced), but it is not equivalent to OS-keychain-backed storage (DPAPI/Keychain/libsecret), which would require a native dependency
 - **Cloud connector is single-session by design**: the SDK `Server` can only be connected to
   one transport, so `http-server.ts` tracks one active session and close-then-reconnects the
@@ -159,9 +159,11 @@ the spike (details in `docs/superpowers/specs/2026-12-15-planner-migration-desig
 
 Every setting below was `MSTODO_*` before the rename and is still read under that name as a
 fallback; `readSetting` in `src/settings.ts` is the only place that does it, so read settings
-through it and never via `process.env.MSTASKS_X` directly. The per-user config folder
-`microsoft-todo-mcp` and the key-derivation salt in `src/crypto-store.ts` keep the old name on
-purpose: changing either would orphan existing token caches.
+through it and never via `process.env.MSTASKS_X` directly. The per-user config folder is
+`microsoft-tasks-mcp`; `moveLegacyConfigDir` (called from `src/load-env.ts`) renames an existing
+`microsoft-todo-mcp` folder on start, and `getConfigDirPath` keeps using the old folder when only
+it exists. The key-derivation salt in `src/crypto-store.ts` keeps the old name on purpose:
+changing it would orphan existing token caches.
 
 - `MSTASKS_TOKEN_FILE`: Custom path for the encrypted token cache (defaults to the per-user app-data location; see above)
 - `MSTASKS_ACCESS_MODE`: `read` | `write` | `full`. Sets how much of the tool surface to expose (defaults to `full`; invalid values exit non-zero)
