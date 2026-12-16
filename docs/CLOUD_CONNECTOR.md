@@ -187,7 +187,7 @@ The MCP endpoint is `https://<app-fqdn>/mcp`.
 Claude Code speaks Streamable HTTP directly and can send a header, so no proxy is needed:
 
 ```bash
-claude mcp add --transport http microsoftTodoCloud https://<app-fqdn>/mcp \
+claude mcp add --transport http microsoftTasksCloud https://<app-fqdn>/mcp \
   --header "Authorization: Bearer <bearer-token>"
 ```
 
@@ -201,7 +201,7 @@ and no `.env`.
 ```json
 {
   "mcpServers": {
-    "microsoftTodoCloud": {
+    "microsoftTasksCloud": {
       "command": "node",
       "args": ["C:\\path\\to\\microsoft-tasks-mcp-server\\dist\\local-proxy.js", "https://<app-fqdn>/mcp"],
       "env": { "MSTASKS_AUTH_TOKEN": "<bearer-token>" }
