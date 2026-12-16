@@ -11,7 +11,7 @@ import { tokenManager } from "./token-manager.js"
 // Create server instance. Exported so src/http-server.ts can connect a second (HTTP)
 // transport to the same instance without duplicating tool registration.
 export const server = new McpServer({
-  name: "mstodo",
+  name: "mstasks",
   version: packageVersion(),
 })
 

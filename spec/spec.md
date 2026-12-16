@@ -22,65 +22,65 @@ The current implementation supports the following actions:
 
 2. `create-task-list` - Create a new task list to organize your tasks
    - Required: displayName
-   - Example: `@mstodo create-task-list displayName="Work Projects"`
+   - Example: `@mstasks create-task-list displayName="Work Projects"`
 
 3. `update-task-list` - Rename an existing task list
    - Required: listId, displayName
-   - Example: `@mstodo update-task-list listId="LIST_ID" displayName="Important Work Projects"`
+   - Example: `@mstasks update-task-list listId="LIST_ID" displayName="Important Work Projects"`
 
 4. `delete-task-list` - Delete a task list and all tasks within it
    - Required: listId
-   - Example: `@mstodo delete-task-list listId="LIST_ID"`
+   - Example: `@mstasks delete-task-list listId="LIST_ID"`
 
 ## Task Management
 5. `get-tasks` - Get tasks from a specific list
    - Required: listId
    - Optional: filter, select, orderby, top, skip, count
    - Supports OData query parameters for advanced filtering and sorting
-   - Example: `@mstodo get-tasks listId="LIST_ID" filter="status eq 'notStarted'"`
+   - Example: `@mstasks get-tasks listId="LIST_ID" filter="status eq 'notStarted'"`
 
 6. `create-task` - Create a new task in a specific list
    - Required: listId, title
    - Optional: body, dueDateTime, startDateTime, importance, isReminderOn, 
      reminderDateTime, status, categories
-   - Example: `@mstodo create-task listId="LIST_ID" title="Finish report" dueDateTime="2023-12-31T23:59:59Z"`
+   - Example: `@mstasks create-task listId="LIST_ID" title="Finish report" dueDateTime="2023-12-31T23:59:59Z"`
 
 7. `update-task` - Update an existing task
    - Required: listId, taskId
    - Optional: title, body, dueDateTime, startDateTime, importance, isReminderOn, 
      reminderDateTime, status, categories
    - Note: Empty string for date fields will remove the date
-   - Example: `@mstodo update-task listId="LIST_ID" taskId="TASK_ID" status="completed"`
+   - Example: `@mstasks update-task listId="LIST_ID" taskId="TASK_ID" status="completed"`
 
 8. `delete-task` - Delete a task and all its checklist items
    - Required: listId, taskId
-   - Example: `@mstodo delete-task listId="LIST_ID" taskId="TASK_ID"`
+   - Example: `@mstasks delete-task listId="LIST_ID" taskId="TASK_ID"`
 
 ## Checklist Item Management (Subtasks)
 9. `get-checklist-items` - Get subtasks for a specific task
    - Required: listId, taskId
    - Displays: item name, status (completed/not completed), creation date, and ID
    - Shows the parent task title for better context
-   - Example: `@mstodo get-checklist-items listId="LIST_ID" taskId="TASK_ID"`
+   - Example: `@mstasks get-checklist-items listId="LIST_ID" taskId="TASK_ID"`
 
 10. `create-checklist-item` - Create a new subtask for a task
     - Required: listId, taskId, displayName
     - Optional: isChecked (default is false)
-    - Example: `@mstodo create-checklist-item listId="LIST_ID" taskId="TASK_ID" displayName="Research competitors"`
+    - Example: `@mstasks create-checklist-item listId="LIST_ID" taskId="TASK_ID" displayName="Research competitors"`
 
 11. `update-checklist-item` - Update an existing subtask
     - Required: listId, taskId, checklistItemId
     - Optional: displayName, isChecked (at least one required)
-    - Example: `@mstodo update-checklist-item listId="LIST_ID" taskId="TASK_ID" checklistItemId="ITEM_ID" isChecked=true`
+    - Example: `@mstasks update-checklist-item listId="LIST_ID" taskId="TASK_ID" checklistItemId="ITEM_ID" isChecked=true`
 
 12. `delete-checklist-item` - Delete a subtask from a task
     - Required: listId, taskId, checklistItemId
-    - Example: `@mstodo delete-checklist-item listId="LIST_ID" taskId="TASK_ID" checklistItemId="ITEM_ID"`
+    - Example: `@mstasks delete-checklist-item listId="LIST_ID" taskId="TASK_ID" checklistItemId="ITEM_ID"`
 
 ## Authentication
 13. `auth-status` - Check if you're authenticated with Microsoft Graph API
     - Shows token status and expiration time
-    - Example: `@mstodo auth-status`
+    - Example: `@mstasks auth-status`
 
 # references
 - [MCP Documentation](mcp.md)
