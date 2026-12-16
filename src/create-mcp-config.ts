@@ -28,7 +28,7 @@ const cliPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "cli.js"
 
 const mcpConfig = {
   mcpServers: {
-    microsoftTodo: {
+    microsoftTasks: {
       command: process.execPath,
       args: [cliPath],
       env: {

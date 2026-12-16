@@ -227,7 +227,7 @@ Set it in the MCP server config alongside the command:
 ```json
 {
   "mcpServers": {
-    "microsoftTodo": {
+    "microsoftTasks": {
       "command": "node",
       "args": ["/path/to/microsoft-tasks-mcp-server/dist/cli.js"],
       "env": { "MSTASKS_ACCESS_MODE": "write" }
@@ -342,7 +342,7 @@ Add to your configuration file:
 ```json
 {
   "mcpServers": {
-    "microsoftTodo": {
+    "microsoftTasks": {
       "command": "node",
       "args": ["/path/to/microsoft-tasks-mcp-server/dist/cli.js"],
       "env": { "MSTASKS_ACCESS_MODE": "full" }
